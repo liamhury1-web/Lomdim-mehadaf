@@ -196,14 +196,17 @@ await step('יצירה מהירה: התרגול נפתח תוך 10 שניות, �
   console.log('   ⏱ התרגול נפתח אחרי ' + (ms / 1000).toFixed(1) + ' שניות');
   await pg.unroute('**/api/generate', gh);
 });
-await step('מאמן: בונים דרך, עושים משימה, והיא מסומנת', async () => {
-  await pg.goto(BASE + '/'); await pg.evaluate(s => { localStorage.clear(); localStorage.setItem('lomdim_sets_v1', s); }, JSON.stringify([SET])); await pg.reload();
-  await pg.click('[data-open="t1"]'); await pg.waitForSelector('.settitle'); await pg.click('[data-a=coach]');
-  await pg.fill('#cgoal', 'מבחן באנגלית'); await pg.click('[data-min="5"]'); await pg.click('[data-a=build]'); await pg.waitForSelector('.today .ctask');
+await step('מאמן במסך הבית: מטרה על כמה סטים, משימה, וסימון', async () => {
+  const S2 = { ...SET, id: 't2', title: 'סט שני' };
+  await pg.goto(BASE + '/'); await pg.evaluate(s => { localStorage.clear(); localStorage.setItem('lomdim_sets_v1', s); }, JSON.stringify([SET, S2])); await pg.reload();
+  await pg.waitForSelector('.coachcard.invite'); await pg.click('.coachcard');
+  await pg.fill('#cgoal', 'מבחן באנגלית'); await pg.click('[data-min="10"]');
+  await pg.click('[data-sid="t1"]'); await pg.click('[data-sid="t2"]'); await pg.click('[data-a=build]'); await pg.waitForSelector('.today .ctask');
   if (await pg.locator('.pnode').count() < 7) throw new Error('הדרך קצרה מדי');
   if (!(await pg.getAttribute('#gcal', 'href')).startsWith('https://calendar.google.com/')) throw new Error('אין קישור ליומן');
+  const tx = await pg.innerText('.today'); if (!(tx.includes('בדיקה') && tx.includes('סט שני'))) throw new Error('המשימות לא מתחלקות בין הסטים: ' + tx.replace(/\n/g, ' '));
   const name = await pg.innerText('.ctask strong'); await pg.click('[data-task="0"]');
-  for (let i = 0; i < 25; i++) {
+  for (let i = 0; i < 30; i++) {
     if (await pg.locator('.today').count()) break;
     if (await pg.locator('[data-f=yes]').count()) await pg.click('[data-f=yes]');
     else if (await pg.locator('[data-o]').count()) { await pg.click('[data-o="0"]'); if (await pg.locator('[data-n]').count()) await pg.click('[data-n]'); }
@@ -211,9 +214,22 @@ await step('מאמן: בונים דרך, עושים משימה, והיא מסו�
     else if (await pg.locator('[data-r=quit], [data-back]').count()) await pg.click('[data-r=quit], [data-back] >> nth=0');
     await pg.waitForTimeout(60);
   }
-  if (!(await pg.locator('.today').count())) { await pg.goto(BASE + '/'); await pg.click('[data-coach]'); }
-  await pg.waitForSelector('.ctask.ok', { timeout: 5000 }).catch(() => { throw new Error('המשימה "' + name + '" לא סומנה'); });
-  await pg.goto(BASE + '/'); const card = await pg.innerText('.coachcard'); if (!/1\/1/.test(card)) throw new Error('כרטיס הבית: ' + card);
+  await pg.waitForSelector('.today .ctask.ok', { timeout: 5000 }).catch(() => { throw new Error('המשימה "' + name + '" לא סומנה'); });
+  await pg.goto(BASE + '/'); const card = await pg.innerText('.coachcard'); if (!/1\/2/.test(card)) throw new Error('כרטיס הבית: ' + card.replace(/\n/g, ' '));
+});
+await step('מאמן: "צור סט חדש למטרה" מצרף את הסט החדש', async () => {
+  const gh = r => { let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch {}
+    if (b.mode !== 'text') return r.fallback();
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: { title: 'שברים', cards: [], mcq: Array.from({ length: 6 }, (_, i) => ({ q: 'שבר ' + i + (b.quick ? '' : 'b') + '?', options: ['1', '2', '3'], answer: 0, explain: '' })) } }) }); };
+  await pg.route('**/api/generate', gh);
+  await pg.goto(BASE + '/'); await pg.evaluate(() => localStorage.clear()); await pg.reload();
+  await pg.click('.coachcard'); await pg.fill('#cgoal', 'מבחן בחשבון'); await pg.click('[data-a=newset]');
+  await pg.waitForSelector('#topic'); await pg.fill('#topic', 'שברים'); await pg.click('[data-a=text]'); await pg.waitForSelector('.settitle', { timeout: 10000 });
+  await pg.waitForTimeout(800);
+  const c = await pg.evaluate(() => JSON.parse(localStorage.getItem('lomdim_coach') || 'null'));
+  if (!c || c.sids.length !== 1) throw new Error('הסט לא צורף: ' + JSON.stringify(c && c.sids));
+  await pg.goto(BASE + '/'); await pg.click('.coachcard'); await pg.waitForSelector('.today .ctask');
+  await pg.unroute('**/api/generate', gh);
 });
 await step('גודל טקסט: מגדילים, נשמר, וחוזרים ל-100%', async () => {
   await pg.goto(BASE + '/'); await pg.click('#zbtn'); await pg.click('[data-z="1"]'); await pg.click('[data-z="1"]');

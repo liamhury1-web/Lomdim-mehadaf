@@ -265,7 +265,8 @@ function persist(){
   alert('אין מספיק מקום בטלפון כדי לשמור. שמור גיבוי במסך הבית ומחק סטים שלא צריך, אחרת השינויים האחרונים לא יישמרו.');
   return false;
 }
-function saveSet(s){ s.updated = Date.now(); if (!sets.includes(s)) sets.unshift(s); persist(); }
+function saveSet(s){
+  coachAdopt(s); s.updated = Date.now(); if (!sets.includes(s)) sets.unshift(s); persist(); }
 let saveT; function saveSoon(s){ clearTimeout(saveT); saveT = setTimeout(() => saveSet(s), 700); }
 function removeSet(s){ sets = sets.filter(x => x !== s); persist(); }
 function getSet(id){ return sets.find(s => s.id === id); }
@@ -279,7 +280,7 @@ function fixSet(s){
     termLang: s.termLang || '', defLang: s.defLang || '', alphabet: !!s.alphabet, example: !!s.example,
     cards: arr(s.cards), mcq: arr(s.mcq), scr: arr(s.scr), topics: arr(s.topics), lesson: arr(s.lesson), reading: arr(s.reading),
     known: s.known && typeof s.known === 'object' ? s.known : {}, best: s.best && typeof s.best === 'object' ? s.best : {},
-    srs: s.srs && typeof s.srs === 'object' ? s.srs : {}, folder: typeof s.folder === 'string' ? s.folder.slice(0, 40) : '', last: typeof s.last === 'string' ? s.last : '', nextStory: s.nextStory && s.nextStory.r ? s.nextStory : undefined, vok: s.vok && typeof s.vok === 'object' ? s.vok : {}, wordTr: s.wordTr && typeof s.wordTr === 'object' ? s.wordTr : {}, sentInfo: s.sentInfo && typeof s.sentInfo === 'object' ? s.sentInfo : {}, level: typeof s.level === 'string' ? s.level.slice(0, 30) : '', learn: typeof s.learn === 'string' ? s.learn.slice(0, 5) : '', challenge: s.challenge && typeof s.challenge === 'object' ? s.challenge : null, coach: s.coach && typeof s.coach === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(s.coach.date || '') ? s.coach : undefined };
+    srs: s.srs && typeof s.srs === 'object' ? s.srs : {}, folder: typeof s.folder === 'string' ? s.folder.slice(0, 40) : '', last: typeof s.last === 'string' ? s.last : '', nextStory: s.nextStory && s.nextStory.r ? s.nextStory : undefined, vok: s.vok && typeof s.vok === 'object' ? s.vok : {}, wordTr: s.wordTr && typeof s.wordTr === 'object' ? s.wordTr : {}, sentInfo: s.sentInfo && typeof s.sentInfo === 'object' ? s.sentInfo : {}, level: typeof s.level === 'string' ? s.level.slice(0, 30) : '', learn: typeof s.learn === 'string' ? s.learn.slice(0, 5) : '', challenge: s.challenge && typeof s.challenge === 'object' ? s.challenge : null };
 }
 
 /* An option like "five (חמש)" gives the answer away: drop a bracketed part written in another script than the option itself. */
@@ -847,7 +848,7 @@ let homeFolder = '', manageSets = false, delArmId = '';
 let createTab = 'photo';
 function startCreate(tab){ createTarget = null; pages = []; createTab = tab || 'photo'; viewCreate(); }
 function viewHome(){
-  coachTick();
+  if (coachTick()) return viewCoach();
   leave(); curView = 'home'; tint(null);
   const due = totalDue(), folders = [...new Set(sets.map(s => s.folder).filter(Boolean))].sort();
   if (homeFolder && !folders.includes(homeFolder)) homeFolder = '';
@@ -887,7 +888,8 @@ function viewHome(){
         <button class="pick" data-c="0" data-a="photo"><span class="ci">${I.cam}</span><strong>צלם דף</strong><span>דף עבודה, סיכום או רשימת מילים</span></button>
         <button class="pick" data-c="1" data-a="topic"><span class="ci">${I.pen}</span><strong>כתוב נושא</strong><span>למשל: מילים באנגלית לכיתה ה׳</span></button>
       </div>
-      <button class="btn wide" data-a="vs">⚔️ שחק מול חבר</button>`}
+      <button class="btn wide" data-a="vs">⚔️ שחק מול חבר</button>
+      ${coachHomeCard()}`}
     ${codeRow()}
     ${sets.length ? `<details class="more">
       <summary>📲 העברת הסטים לטלפון אחר</summary>
@@ -898,7 +900,6 @@ function viewHome(){
     </details>` : ''}`;
   const ci = document.getElementById('anycode'); if (ci) ci.onkeydown = e => { if (e.key === 'Enter') openCode(); };
   app.onclick = async e => {
-    const cc = e.target.closest('[data-coach]'); if (cc) { const x = getSet(cc.dataset.coach); if (x) return viewCoach(x); }
     const o = e.target.closest('[data-open]'); if (o) { manageSets = false; return viewSet(getSet(o.dataset.open)); }
     const ds = e.target.closest('[data-delset]');
     if (ds) { const id = ds.dataset.delset; if (delArmId === id) { const x = getSet(id); delArmId = ''; if (x) { const at = sets.indexOf(x); removeSet(x); undoToast('הסט נמחק', () => { sets.splice(Math.min(at, sets.length), 0, x); persist(); if (curView === 'home') viewHome(); }); } if (!sets.length) manageSets = false; } else { delArmId = id; setTimeout(() => { if (delArmId === id) { delArmId = ''; if (curView === 'home') viewHome(); } }, 3500); } return viewHome(); }
@@ -913,6 +914,7 @@ function viewHome(){
       case 'install': if (installEvt) { installEvt.prompt(); try { await installEvt.userChoice; } catch(err){} installEvt = null; } return viewHome();
       case 'hideinstall': lset('lomdim_install_hide', '1'); return viewHome();
       case 'daily': return dailyReview();
+      case 'coach': return viewCoach();
       case 'vs': return vsHome();
       case 'manage': manageSets = !manageSets; delArmId = ''; return viewHome();
       case 'badges': return toast(BADGES.filter(b => (st.badges || []).includes(b[0])).map(b => b[1] + ' ' + b[2]).join(' · '));
@@ -1333,7 +1335,7 @@ function mcqPool(s){
 const MODE_NAME = { balloon:'הצל את הבלון', sentence:'בנה משפט', catch:'תפוס את הנכון', flash:'כרטיסיות', mcq:'אמריקאיות', match:'התאמת זוגות', write:'כתיבה', read:'קטע קריאה', scr:'סידור אותיות', dict:'הכתבה', case:'גדולות וקטנות', test:'מבחן', review:'חזרה' };
 let shownSet = null;
 function viewSet(s){
-  if (s && coachTick() === s) return viewCoach(s);
+  if (s && coachTick()) return viewCoach();
   shownSet = s;
   setTimeout(() => { try { warmPics(s); } catch(e){} }, 1500);
   leave(); curView = 'set';
@@ -1368,12 +1370,11 @@ function viewSet(s){
       ${n ? `<div class="row"><div class="meter grow"><i style="width:${Math.round(k / n * 100)}%"></i></div><span class="small count">יודע ${k} מתוך ${n}</span></div>` : ''}
       ${challengeHtml(s)}
     </div>
-    ${coachOn(s) ? `<button class="coachcard slim" data-a="coach"><span class="cc-ic">🎯</span><span class="cc-tx"><strong>המשימה של היום</strong><span class="small" dir="auto">${esc(s.coach.goal)} · עוד ${dayDiff(today(), s.coach.date)} ימים</span></span><span class="cc-pr">${((s.coach.log || {})[today()] || { done: [] }).done.length}/${coachTasks(s, today()).length}</span></button>` : ''}
+    ${coachOn() && coachGet().sids.includes(s.id) ? `<button class="coachcard slim" data-a="coach"><span class="cc-ic">🎯</span><span class="cc-tx"><strong>המשימה של היום</strong><span class="small" dir="auto">${esc(coachGet().goal)} · עוד ${dayDiff(today(), coachGet().date)} ימים</span></span><span class="cc-pr">›</span></button>` : ''}
     ${any ? `<button class="btn colored wide big" data-c="2" data-a="go">▶ התחל לתרגל${due ? ` <small>${due} מילים לחזרה היום</small>` : ''}</button>` : ''}
     <h2 class="sech">📚 ללמוד ולתרגל</h2>
     <div class="modes">${main.map(tile).join('')}</div>
     ${more.length ? `<h2 class="sech">🎮 משחקים</h2><div class="modes small">${more.map(tile).join('')}</div>` : ''}
-    ${any && !coachOn(s) ? `<button class="btn wide coachbtn" data-a="coach">🎯 מאמן אישי <small>בונה לך דרך עד המבחן</small></button>` : ''}
     <div class="row extras">${mp.length >= 4 ? `<button class="btn grow" data-mode="vs">⚔️ מול חבר</button>` : ''}<button class="btn grow" data-mode="videos">🎬 סרטונים בנושא</button></div>`;
   app.onclick = e => {
     const m = e.target.closest('[data-mode]');
@@ -1383,7 +1384,7 @@ function viewSet(s){
     if (a.dataset.a === 'share') return shareSet(s);
     if (a.dataset.a === 'edit') return viewEditSet(s);
     if (a.dataset.a === 'go') return startMode(s, 'go');
-    if (a.dataset.a === 'coach') return s.coach ? viewCoach(s) : viewCoachSetup(s);
+    if (a.dataset.a === 'coach') return viewCoach();
   };
   prepareAhead(s);
 }
@@ -2447,161 +2448,197 @@ async function openShortLink(code){
     return viewImport(setFromSlim(o));
   } catch(e) { history.replaceState(null, '', location.pathname); viewHome(); toast('הקישור הזה כבר לא פעיל. בקש מהחבר לשלוח את הסט שוב.'); }
 }
-/* ---------------- coach: a goal, a path of days to it, and today's tasks ---------------- */
-// Everything is computed on the phone from the goal date and what the set has, so it works offline and costs nothing.
-// The plan is worked out again each day from the days left: a missed day just shows grey, and the path re-balances itself.
+/* ---------------- coach: one goal on the home screen, a path of days to it, and today's tasks ---------------- */
+// The goal covers one set or several. Everything is computed on the phone from the goal date and what the sets have,
+// so it works offline and costs nothing. Each day's plan is worked out from the days left: a missed day just shows grey.
 const dayDiff = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / DAY);
 const addDays = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return today(x); };
-const COACH_MINS = [5, 10, 15, 20];
+const COACH_MINS = [5, 10, 15, 20], CKEY = 'lomdim_coach';
 const CHEER = ['כל יום קטן מקרב אותך למטרה 💪', 'עוד צעד אחד, ואתה שם!', 'מתאמנים קצת, מצליחים הרבה ⭐', 'הראש שלך כבר מתחמם 🔥', 'רצף זה כוח. ממשיכים!', 'אתה בדרך הנכונה 🚀'];
-const coachOn = s => !!(s && s.coach && s.coach.date && dayDiff(today(), s.coach.date) >= 0);
-function coachPhase(s, day){
-  const c = s.coach, left = dayDiff(day, c.date), total = Math.max(1, dayDiff(c.start, c.date));
+function coachGet(){ try { const c = JSON.parse(lget(CKEY) || 'null'); return c && /^\d{4}-\d{2}-\d{2}$/.test(c.date || '') ? c : null; } catch(e){ return null; } }
+function coachSave(c){ if (c) lset(CKEY, JSON.stringify(c)); else { try { localStorage.removeItem(CKEY); } catch(e){} } }
+const coachSets = c => (c && Array.isArray(c.sids) ? c.sids : []).map(getSet).filter(Boolean);
+const coachOn = () => { const c = coachGet(); return !!c && dayDiff(today(), c.date) >= 0; };
+function coachPhase(c, day){
+  const left = dayDiff(day, c.date), total = Math.max(1, dayDiff(c.start, c.date)), passed = total - left;
   if (left < 0) return 'past';
   if (left === 0) return 'goal';
   if (left === 1) return 'final';
   // the last part (at least 2 days) is for testing yourself, the first third for learning, practice in between
-  const passed = total - left;
   if (left <= Math.max(2, Math.round(total * 0.25))) return 'test';
   return passed < Math.max(1, Math.round(total * 0.3)) ? 'learn' : 'practice';
 }
 const PHASE = { learn: ['📖', 'לומדים'], practice: ['✏️', 'מתרגלים'], test: ['📝', 'בודקים את עצמנו'], final: ['⭐', 'חזרה אחרונה'], goal: ['🎯', 'היום הגדול'], past: ['✔️', ''] };
-// what to do on a given day: a short list of tasks from what this set can do
-function coachTasks(s, day){
-  const c = s.coach, ph = coachPhase(s, day);
-  if (ph === 'past') return [];
-  const n = s.cards.length, mp = mcqPool(s).length, any = n + s.mcq.length > 0, idx = Math.max(0, dayDiff(c.start, day));
+// the tasks one set can offer on a day of this phase, best first
+function setTasks(s, ph, idx, mins){
+  const n = s.cards.length, mp = mcqPool(s).length, any = n + s.mcq.length > 0;
+  if (!any) return [];
   const games = [['match', '🧩', 'התאמת זוגות', n >= 3], ['balloon', '🎈', 'הצל את הבלון', balloonWords(s).length >= 3], ['catch', '🧺', 'תפוס את הנכון', mp >= 3], ['sentence', '🧱', 'בנה משפט', sentencesOf(s).length >= 3]].filter(g => g[3]);
   const game = games.length ? games[idx % games.length] : null;
-  const T = (mode, icon, name, goal) => ({ mode, icon, name, goal });
-  const per = Math.max(5, Math.round(c.mins * 0.9));
-  let list = [];
+  const T = (mode, icon, name, goal) => ({ mode, icon, name, goal, sid: s.id });
+  const per = Math.max(5, Math.round(mins * 0.9));
+  let list;
   if (ph === 'goal') list = [T('go', '🔁', 'חזרה קצרה לפני', 6)];
   else if (ph === 'final') list = [T('test', '📝', 'מבחן מסכם', 10), T('go', '🔁', 'חזרה על מה שקשה', per)];
   else if (ph === 'learn') list = [idx === 0 && s.lesson.length ? T('lesson', '📘', 'שיעור קצר', 0) : null, n ? T('flash', '🃏', 'כרטיסיות', per) : T('mcq', '🔤', 'אמריקאיות', per), game && T(game[0], game[1], game[2], per)];
-  else if (ph === 'practice') list = [dueIds(s).length ? T('go', '🔁', 'חזרה על מילים שקשות לך', per) : null, mp ? T('mcq', '🔤', 'אמריקאיות', per) : null, n && idx % 2 ? T('write', '✍️', 'כתיבה', per) : null, game && T(game[0], game[1], game[2], per)];
+  else if (ph === 'practice') list = [dueIds(s).length ? T('go', '🔁', 'חזרה על מה שקשה לך', per) : null, mp ? T('mcq', '🔤', 'אמריקאיות', per) : null, n && idx % 2 ? T('write', '✍️', 'כתיבה', per) : null, game && T(game[0], game[1], game[2], per)];
   else list = [T('test', '📝', 'מבחן', 10), T('go', '🔁', 'חזרה על מה שקשה', per), game && T(game[0], game[1], game[2], per)];
   list = list.filter(Boolean);
   // a goal the set can actually reach (a small set has fewer cards than minutes)
   const cap = { flash: n, write: n, match: n, balloon: balloonWords(s).length, mcq: mp, catch: mp, sentence: sentencesOf(s).length, go: n + s.mcq.length, test: n + s.mcq.length };
   list.forEach(t => { if (t.goal) t.goal = Math.max(3, Math.min(t.goal, cap[t.mode] || t.goal)); });
-  const many = c.mins <= 5 ? 1 : c.mins <= 10 ? 2 : 3;
-  return list.slice(0, ph === 'goal' ? 1 : many);
+  return list;
 }
-const coachLog = (s, day) => { const c = s.coach; c.log = c.log || {}; return c.log[day] || (c.log[day] = { done: [] }); };
-const dayDone = (s, day) => { const t = coachTasks(s, day), l = (s.coach.log || {})[day]; return t.length > 0 && !!l && t.every((_, i) => l.done.includes(i)); };
-function coachStreak(s){
+// today's tasks: shared between the goal's sets, a different set leading each day
+function coachTasks(c, day){
+  const ph = coachPhase(c, day); if (ph === 'past') return [];
+  const ss = coachSets(c).filter(s => s.cards.length + s.mcq.length > 0); if (!ss.length) return [];
+  const idx = Math.max(0, dayDiff(c.start, day)), many = ph === 'goal' ? 1 : c.mins <= 5 ? 1 : c.mins <= 10 ? 2 : 3;
+  const lists = ss.map(s => setTasks(s, ph, idx, c.mins / Math.min(many, ss.length)));
+  // different kinds of practice in one day where possible, then any task still missing
+  const out = [];
+  const fresh = [t => !out.some(o => o.sid === t.sid || o.mode === t.mode), t => !out.some(o => o.mode === t.mode), t => !out.some(o => o.sid === t.sid && o.mode === t.mode)];
+  for (const ok of fresh)
+    for (let r = 0; out.length < many && r < 6; r++) for (let j = 0; j < ss.length && out.length < many; j++) {
+      const t = lists[(idx + j) % ss.length][r]; if (t && !out.includes(t) && ok(t)) out.push(t);
+    }
+  return out;
+}
+const coachLog = (c, day) => { c.log = c.log || {}; return c.log[day] || (c.log[day] = { done: [] }); };
+const dayDone = (c, day) => { const t = coachTasks(c, day), l = (c.log || {})[day]; return t.length > 0 && !!l && t.every((_, i) => l.done.includes(i)); };
+function coachStreak(c){
   let n = 0, d = today();
-  if (!dayDone(s, d)) d = addDays(d, -1);
-  while (dayDiff(s.coach.start, d) >= 0 && dayDone(s, d)) { n++; d = addDays(d, -1); }
+  if (!dayDone(c, d)) d = addDays(d, -1);
+  while (dayDiff(c.start, d) >= 0 && dayDone(c, d)) { n++; d = addDays(d, -1); }
   return n;
 }
 // a task counts as done when the student answered enough after starting it from the coach (or read for a while)
 let coachRun = null;
 function coachTick(){
-  if (!coachRun) return null;
-  const r = coachRun, s = getSet(r.sid); coachRun = null;
-  if (!s || !s.coach) return null;
+  if (!coachRun) return false;
+  const r = coachRun, c = coachGet(); coachRun = null;
+  if (!c) return false;
   const gained = (stats().answers || 0) - r.ans0, secs = (Date.now() - r.t0) / 1000;
   const ok = r.goal === 0 ? secs >= 40 : gained >= r.goal || (gained >= 4 && secs >= 120);
-  if (!ok) { if (gained > 0 || secs > 20) setTimeout(() => toast(`עוד קצת! ענית על ${gained} מתוך ${r.goal}`), 200); return s; }
-  const l = coachLog(s, r.day); if (!l.done.includes(r.i)) l.done.push(r.i);
-  saveSet(s);
-  setTimeout(() => toast(dayDone(s, r.day) ? '🎉 סיימת את המשימה של היום! 🔥 ' + coachStreak(s) + ' ברצף' : '✅ משימה הושלמה!'), 250);
-  return s;
+  if (!ok) { if (gained > 0 || secs > 20) setTimeout(() => toast(`עוד קצת! ענית על ${gained} מתוך ${r.goal}`), 200); return true; }
+  const l = coachLog(c, r.day); if (!l.done.includes(r.i)) l.done.push(r.i);
+  coachSave(c);
+  setTimeout(() => toast(dayDone(c, r.day) ? '🎉 סיימת את המשימה של היום! 🔥 ' + coachStreak(c) + ' ברצף' : '✅ משימה הושלמה!'), 250);
+  return true;
 }
-function coachStart(s, i){
-  const t = coachTasks(s, today())[i]; if (!t) return;
-  coachRun = { sid: s.id, day: today(), i, goal: t.goal, ans0: stats().answers || 0, t0: Date.now() };
+function coachStart(i){
+  const c = coachGet(); if (!c) return; const t = coachTasks(c, today())[i], s = t && getSet(t.sid); if (!s) return;
+  coachRun = { day: today(), i, goal: t.goal, ans0: stats().answers || 0, t0: Date.now() };
   startMode(s, t.mode);
 }
-// the card on the home screen: today's task of the nearest goal
+// on the home screen: today's task, or an invitation to set a goal
 function coachHomeCard(){
-  const act = sets.filter(coachOn).sort((a, b) => a.coach.date.localeCompare(b.coach.date));
-  if (!act.length) return '';
-  const s = act[0], d = today(), t = coachTasks(s, d), l = (s.coach.log || {})[d] || { done: [] }, done = t.filter((_, i) => l.done.includes(i)).length, left = dayDiff(d, s.coach.date);
+  const c = coachGet();
+  if (!c || dayDiff(today(), c.date) < 0) return `<button class="coachcard invite" data-a="coach"><span class="cc-ic">🎯</span><span class="cc-tx"><strong>המאמן שלי</strong><span class="small">${c ? 'המטרה הקודמת הסתיימה. מציבים חדשה?' : 'הצב מטרה, ואבנה לך דרך עם משימה קטנה כל יום'}</span></span><span class="cc-pr">›</span></button>`;
+  const d = today(), t = coachTasks(c, d), l = (c.log || {})[d] || { done: [] }, done = t.filter((_, i) => l.done.includes(i)).length, left = dayDiff(d, c.date), sk = coachStreak(c);
   const all = t.length && done === t.length;
-  return `<button class="coachcard${all ? ' alldone' : ''}" data-coach="${esc(s.id)}">
+  return `<button class="coachcard${all ? ' alldone' : ''}" data-a="coach">
     <span class="cc-ic">${all ? '✅' : '🎯'}</span>
-    <span class="cc-tx"><strong>${all ? 'סיימת להיום!' : 'המשימה של היום'}</strong>
-      <span class="small" dir="auto">${esc(s.coach.goal || s.title)} · ${left === 0 ? 'היום!' : 'עוד ' + left + (left === 1 ? ' יום' : ' ימים')}</span></span>
-    <span class="cc-pr">${done}/${t.length}${coachStreak(s) ? `<small>🔥 ${coachStreak(s)}</small>` : ''}</span>
-  </button>${act.length > 1 ? `<p class="small muted center">ועוד ${act.length - 1} ${act.length === 2 ? 'מטרה' : 'מטרות'} בסטים</p>` : ''}`;
+    <span class="cc-tx"><strong>${all ? 'סיימת להיום!' : t.length ? 'המשימה של היום' : 'המאמן שלי'}</strong>
+      <span class="small" dir="auto">${esc(c.goal)} · ${left === 0 ? 'היום!' : 'עוד ' + left + (left === 1 ? ' יום' : ' ימים')}</span></span>
+    <span class="cc-pr">${t.length ? done + '/' + t.length : '›'}${sk ? `<small>🔥 ${sk}</small>` : ''}</span>
+  </button>`;
 }
-function viewCoachSetup(s){
-  leave(); curView = 'coach-setup'; tint(s.color);
-  const c = s.coach || {}, min = addDays(today(), 1);
+let coachAddNew = null, coachAddT = 0; // set ids that existed when "new set for the goal" was pressed
+function coachAdopt(s){
+  if (!coachAddNew || Date.now() - coachAddT > 15 * 60000) { coachAddNew = null; return; }
+  if (coachAddNew.has(s.id)) return;
+  coachAddNew = null; const c = coachGet(); if (!c) return;
+  if (!c.sids.includes(s.id)) { c.sids.push(s.id); coachSave(c); setTimeout(() => toast('🎯 הסט נוסף למטרה'), 600); }
+}
+function viewCoachSetup(){
+  leave(); curView = 'coach-setup'; tint(2);
+  const c = coachGet() || {}, min = addDays(today(), 1);
   let mins = c.mins || 10;
-  app.innerHTML = `${topbar('🎯 מאמן אישי')}
+  const chosen = new Set(c.sids || (sets.length === 1 ? [sets[0].id] : []));
+  app.innerHTML = `${topbar('🎯 המאמן שלי')}
     <div class="panel stack">
-      <div class="row">${mascot('happy', mascotKind(s))}<p class="grow">אני אבנה לך דרך עד המטרה, ואגיד כל יום מה לעשות. קצר, וכל יום.</p></div>
+      <div class="row">${mascot('happy')}<p class="grow">אני אבנה לך דרך עד המטרה, ואגיד כל יום מה לעשות. קצר, וכל יום.</p></div>
       <label class="stack" style="gap:6px" for="cgoal"><span class="small muted">מה המטרה?</span>
         <input id="cgoal" type="text" maxlength="60" dir="auto" placeholder="למשל: מבחן באנגלית" value="${esc(c.goal || '')}"></label>
       <label class="stack" style="gap:6px" for="cdate"><span class="small muted">עד מתי?</span>
         <input id="cdate" type="date" min="${min}" value="${esc(c.date && c.date >= min ? c.date : addDays(today(), 7))}"></label>
       <span class="small muted">כמה זמן ביום?</span>
       <div class="chips wrap" role="group" aria-label="דקות ביום">${COACH_MINS.map(m => `<button type="button" class="chip" data-min="${m}" aria-pressed="${m === mins}">${m} דק׳</button>`).join('')}</div>
+      <span class="small muted">על מה לומדים? אפשר לסמן כמה</span>
+      ${sets.length ? `<div class="chips wrap" role="group" aria-label="סטים">${sets.map(s => `<button type="button" class="chip" data-sid="${esc(s.id)}" aria-pressed="${chosen.has(s.id)}" dir="auto">${esc(s.title)}</button>`).join('')}</div>` : '<p class="small muted">עוד אין לך סטים.</p>'}
+      <button class="btn" type="button" data-a="newset">➕ צור סט חדש למטרה</button>
       <label class="stack" style="gap:6px" for="ctime"><span class="small muted">באיזו שעה להזכיר לך?</span>
         <input id="ctime" type="time" value="${esc(c.time || '17:00')}"></label>
       <button class="btn colored wide big" data-c="2" type="button" data-a="build">${c.date ? 'עדכן את הדרך' : 'בנה לי דרך'}</button>
       ${c.date ? '<button class="btn ghost" type="button" data-a="stopcoach">בטל את המטרה</button>' : ''}
     </div>`;
+  const read = () => {
+    const goal = document.getElementById('cgoal').value.trim(), date = document.getElementById('cdate').value, time = document.getElementById('ctime').value || '17:00';
+    if (!goal) { toast('כתוב מה המטרה'); document.getElementById('cgoal').focus(); return null; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < min) { toast('בחר תאריך מחר או אחר כך'); document.getElementById('cdate').focus(); return null; }
+    return { goal: goal.slice(0, 60), date, mins, time, sids: [...chosen].filter(getSet), start: c.start && c.start <= today() && c.date ? c.start : today(), log: c.log || {} };
+  };
   app.onclick = e => {
-    if (e.target.closest('[data-a="quit"]')) return s.coach ? viewCoach(s) : viewSet(s);
+    if (e.target.closest('[data-a="quit"]')) return coachGet() ? viewCoach() : viewHome();
     const m = e.target.closest('[data-min]');
     if (m) { mins = +m.dataset.min; app.querySelectorAll('[data-min]').forEach(b => b.setAttribute('aria-pressed', String(b === m))); return; }
+    const ch = e.target.closest('[data-sid]');
+    if (ch) { const id = ch.dataset.sid; chosen.has(id) ? chosen.delete(id) : chosen.add(id); ch.setAttribute('aria-pressed', String(chosen.has(id))); return; }
     const a = e.target.closest('[data-a]'); if (!a) return;
-    if (a.dataset.a === 'stopcoach') { delete s.coach; saveSet(s); toast('המטרה בוטלה'); return viewSet(s); }
+    if (a.dataset.a === 'stopcoach') { coachSave(null); toast('המטרה בוטלה'); return viewHome(); }
+    if (a.dataset.a === 'newset') { const nc = read(); if (!nc) return; coachSave(nc); coachAddNew = new Set(sets.map(s => s.id)); coachAddT = Date.now(); createTarget = null; pages = []; createTab = 'topic'; return viewCreate(); }
     if (a.dataset.a === 'build') {
-      const goal = document.getElementById('cgoal').value.trim() || ('מבחן ב' + s.title).slice(0, 60), date = document.getElementById('cdate').value, time = document.getElementById('ctime').value || '17:00';
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < min) { toast('בחר תאריך מחר או אחר כך'); return document.getElementById('cdate').focus(); }
-      const keep = s.coach && s.coach.log ? s.coach.log : {};
-      s.coach = { goal: goal.slice(0, 60), date, mins, time, start: s.coach && s.coach.start && s.coach.start <= today() ? s.coach.start : today(), log: keep };
-      saveSet(s); return viewCoach(s, true);
+      const nc = read(); if (!nc) return;
+      if (!nc.sids.length) return toast(sets.length ? 'סמן לפחות סט אחד, או צור סט חדש למטרה' : 'צור סט חדש למטרה');
+      coachSave(nc); return viewCoach(true);
     }
   };
 }
-function calLinks(s){
-  const c = s.coach, ymd = d => d.replace(/-/g, ''), hm = (c.time || '17:00').replace(':', '') + '00';
+function calLinks(c){
+  const ymd = d => d.replace(/-/g, ''), hm = (c.time || '17:00').replace(':', '') + '00';
   const end = (() => { const [h, m] = (c.time || '17:00').split(':').map(Number), t = h * 60 + m + c.mins; return String(Math.floor(t / 60) % 24).padStart(2, '0') + String(t % 60).padStart(2, '0') + '00'; })();
   const first = c.time && new Date() > new Date(today() + 'T' + c.time) ? addDays(today(), 1) : today();
-  const title = '🎯 לומדים מהדף: ' + (c.goal || s.title), url = location.origin + '/';
+  const title = '🎯 לומדים מהדף: ' + c.goal, url = location.origin + '/';
   const details = `${c.mins} דקות של המשימה היומית. פותחים את האפליקציה ← המשימה של היום.\n${url}`;
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jerusalem';
   const g = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(title) + '&details=' + encodeURIComponent(details)
     + '&dates=' + ymd(first) + 'T' + hm + '/' + ymd(first) + 'T' + end + '&ctz=' + encodeURIComponent(tz) + '&recur=' + encodeURIComponent('RRULE:FREQ=DAILY;UNTIL=' + ymd(c.date) + 'T235959Z');
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//lomdim//coach//HE', 'BEGIN:VEVENT', 'UID:' + s.id + '-coach@lomdim', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z',
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//lomdim//coach//HE', 'BEGIN:VEVENT', 'UID:coach-' + c.start + '@lomdim', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z',
     'DTSTART:' + ymd(first) + 'T' + hm, 'DTEND:' + ymd(first) + 'T' + end, 'RRULE:FREQ=DAILY;UNTIL=' + ymd(c.date) + 'T235959Z', 'SUMMARY:' + title, 'DESCRIPTION:' + details.replace(/\n/g, '\\n'), 'URL:' + url,
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + title, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   return { g, ics };
 }
-function viewCoach(s, fresh){
+function viewCoach(fresh){
   coachTick();
-  if (!s.coach) return viewCoachSetup(s);
-  leave(); curView = 'coach'; tint(s.color);
-  const c = s.coach, d = today(), left = dayDiff(d, c.date), tasks = coachTasks(s, d), log = (c.log || {})[d] || { done: [] }, sk = coachStreak(s);
-  const allDone = tasks.length && tasks.every((_, i) => log.done.includes(i)), ph = coachPhase(s, d);
+  const c = coachGet();
+  if (!c || dayDiff(today(), c.date) < 0) return viewCoachSetup();
+  leave(); curView = 'coach'; tint(2);
+  const d = today(), left = dayDiff(d, c.date), tasks = coachTasks(c, d), log = (c.log || {})[d] || { done: [] }, sk = coachStreak(c), ss = coachSets(c);
+  const allDone = tasks.length && tasks.every((_, i) => log.done.includes(i)), ph = coachPhase(c, d);
   // the path: every day from the start to the goal (long goals: the last week and the next three weeks)
   const total = Math.max(0, dayDiff(c.start, c.date));
   let from = 0, to = total; if (total > 28) { from = Math.max(0, dayDiff(c.start, d) - 7); to = Math.min(total, from + 27); }
   const days = []; for (let i = from; i <= to; i++) days.push(addDays(c.start, i));
   const node = day => {
-    const off = dayDiff(d, day), done = dayDone(s, day), p = coachPhase(s, day), cls = off === 0 ? 'now' : off < 0 ? (done ? 'ok' : 'miss') : 'next';
+    const off = dayDiff(d, day), done = dayDone(c, day), p = coachPhase(c, day), cls = off === 0 ? 'now' : off < 0 ? (done ? 'ok' : 'miss') : 'next';
     const lbl = off === 0 ? 'היום' : new Date(day + 'T12:00:00').toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' });
-    return `<li class="pnode ${cls}" style="--x:${[0, 34, 52, 34, 0, -34, -52, -34][(dayDiff(c.start, day)) % 8]}px"><span class="dot">${done ? '✓' : day === c.date ? '🏁' : off >= 0 ? PHASE[p][0] : ''}</span><span class="small">${lbl}</span></li>`;
+    return `<li class="pnode ${cls}" style="--x:${[0, 34, 52, 34, 0, -34, -52, -34][dayDiff(c.start, day) % 8]}px"><span class="dot">${done ? '✓' : day === c.date ? '🏁' : off >= 0 ? PHASE[p][0] : ''}</span><span class="small">${lbl}</span></li>`;
   };
-  app.innerHTML = `${topbar('🎯 ' + (c.goal || 'המטרה שלי'))}
+  app.innerHTML = `${topbar('🎯 ' + c.goal)}
     <div class="panel stack coachhead">
-      <div class="row">${mascot(allDone ? 'happy' : '', mascotKind(s))}
-        <div class="grow stack" style="gap:2px"><strong dir="auto">${esc(c.goal || s.title)}</strong>
+      <div class="row">${mascot(allDone ? 'happy' : '')}
+        <div class="grow stack" style="gap:2px"><strong dir="auto">${esc(c.goal)}</strong>
           <span class="small muted">${left === 0 ? 'היום! בהצלחה 🍀' : 'עוד ' + left + (left === 1 ? ' יום' : ' ימים') + ' · ' + new Date(c.date + 'T12:00:00').toLocaleDateString('he-IL', { day: 'numeric', month: 'long' })}</span>
           <span class="small">${sk ? '🔥 ' + sk + (sk === 1 ? ' יום' : ' ימים') + ' ברצף' : esc(CHEER[dayDiff(c.start, d) % CHEER.length])}</span></div></div>
+      <div class="chips wrap">${ss.map(s => `<span class="chip" dir="auto">${esc(s.title)}</span>`).join('')}</div>
     </div>
     <div class="panel stack today">
       <div class="row between"><h2>${allDone ? '✅ סיימת להיום!' : 'המשימה של היום'}</h2><span class="small muted">${PHASE[ph][0]} ${PHASE[ph][1]} · ${c.mins} דק׳</span></div>
-      ${tasks.map((t, i) => { const ok = log.done.includes(i); return `<div class="ctask${ok ? ' ok' : ''}"><span class="emo">${t.icon}</span>
-        <span class="grow"><strong>${esc(t.name)}</strong><span class="small muted">${t.goal ? t.goal + ' תשובות' : 'כמה דקות'}</span></span>
-        ${ok ? '<span class="tick">✓</span>' : `<button class="btn primary" type="button" data-task="${i}">התחל</button>`}</div>`; }).join('') || '<p class="muted">אין משימות היום.</p>'}
+      ${tasks.map((t, i) => { const ok = log.done.includes(i), s = getSet(t.sid); return `<div class="ctask${ok ? ' ok' : ''}"><span class="emo">${t.icon}</span>
+        <span class="grow"><strong>${esc(t.name)}</strong><span class="small muted" dir="auto">${ss.length > 1 && s ? esc(s.title) + ' · ' : ''}${t.goal ? t.goal + ' תשובות' : 'כמה דקות'}</span></span>
+        ${ok ? '<span class="tick">✓</span>' : `<button class="btn primary" type="button" data-task="${i}">התחל</button>`}</div>`; }).join('')
+        || `<p class="muted">${ss.length ? 'אין משימות היום.' : 'אין עדיין סט במטרה.'}</p><button class="btn" type="button" data-a="setup">➕ הוסף סט למטרה</button>`}
       ${allDone ? `<p class="small muted center">${esc(CHEER[(dayDiff(c.start, d) + 3) % CHEER.length])} מחר ממשיכים.</p>` : ''}
     </div>
     <h2 class="sech">הדרך שלך</h2>
@@ -2611,15 +2648,15 @@ function viewCoach(s, fresh){
       <span class="small muted">מוסיפים פעם אחת, והיומן של הטלפון יזכיר לך עד ${new Date(c.date + 'T12:00:00').toLocaleDateString('he-IL', { day: 'numeric', month: 'long' })}.</span>
       <div class="row"><a class="btn grow" id="gcal" target="_blank" rel="noopener">📅 יומן גוגל</a><button class="btn grow" type="button" data-a="ics">🍎 יומן אחר / אייפון</button></div>
     </div>
-    <button class="btn ghost wide" type="button" data-a="setup">שנה מטרה, תאריך או זמן</button>`;
-  const L = calLinks(s); document.getElementById('gcal').href = L.g;
+    <button class="btn ghost wide" type="button" data-a="setup">שנה מטרה, תאריך, סטים או זמן</button>`;
+  const L = calLinks(c); document.getElementById('gcal').href = L.g;
   const nowNode = app.querySelector('.pnode.now'); if (nowNode && !fresh) setTimeout(() => nowNode.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150);
   if (fresh) toast('הדרך מוכנה! מתחילים במשימה של היום 💪');
   app.onclick = e => {
-    if (e.target.closest('[data-a="quit"]')) return viewSet(s);
-    const t = e.target.closest('[data-task]'); if (t) return coachStart(s, +t.dataset.task);
+    if (e.target.closest('[data-a="quit"]')) return viewHome();
+    const t = e.target.closest('[data-task]'); if (t) return coachStart(+t.dataset.task);
     const a = e.target.closest('[data-a]'); if (!a) return;
-    if (a.dataset.a === 'setup') return viewCoachSetup(s);
+    if (a.dataset.a === 'setup') return viewCoachSetup();
     if (a.dataset.a === 'ics') { const u = URL.createObjectURL(new Blob([L.ics], { type: 'text/calendar' })), x = document.createElement('a'); x.href = u; x.download = 'tizkoret.ics'; document.body.append(x); x.click(); x.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
   };
 }
