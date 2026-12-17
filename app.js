@@ -2623,7 +2623,7 @@ function viewCoach(fresh){
   const node = day => {
     const off = dayDiff(d, day), done = dayDone(c, day), p = coachPhase(c, day), cls = off === 0 ? 'now' : off < 0 ? (done ? 'ok' : 'miss') : 'next';
     const lbl = off === 0 ? 'היום' : new Date(day + 'T12:00:00').toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' });
-    return `<li class="pnode ${cls}" style="--x:${[0, 34, 52, 34, 0, -34, -52, -34][dayDiff(c.start, day) % 8]}px"><span class="dot">${done ? '✓' : day === c.date ? '🏁' : off >= 0 ? PHASE[p][0] : ''}</span><span class="small">${lbl}</span></li>`;
+    return `<li class="pnode ${cls}" style="--x:${[0, 34, 52, 34, 0, -34, -52, -34][dayDiff(c.start, day) % 8]}px"><button type="button" class="dot" data-day="${day}" aria-label="${lbl}">${done ? '✓' : day === c.date ? '🏁' : off >= 0 ? PHASE[p][0] : ''}</button><span class="small">${lbl}</span></li>`;
   };
   app.innerHTML = `${topbar('🎯 ' + c.goal)}
     <div class="panel stack coachhead">
@@ -2655,6 +2655,13 @@ function viewCoach(fresh){
   app.onclick = e => {
     if (e.target.closest('[data-a="quit"]')) return viewHome();
     const t = e.target.closest('[data-task]'); if (t) return coachStart(+t.dataset.task);
+    const dd = e.target.closest('[data-day]');
+    if (dd) {
+      const day = dd.dataset.day, off = dayDiff(today(), day), p = coachPhase(c, day), list = coachTasks(c, day).map(x => x.icon + ' ' + x.name).join(' · ');
+      if (off === 0) return app.querySelector('.today').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (off < 0) return toast(dayDone(c, day) ? '✓ ביום הזה סיימת את המשימה' : 'ביום הזה לא תרגלת. לא נורא, ממשיכים!');
+      return toast(day === c.date ? '🏁 היום הגדול: ' + c.goal : PHASE[p][0] + ' ' + PHASE[p][1] + (list ? ': ' + list : ''));
+    }
     const a = e.target.closest('[data-a]'); if (!a) return;
     if (a.dataset.a === 'setup') return viewCoachSetup();
     if (a.dataset.a === 'ics') { const u = URL.createObjectURL(new Blob([L.ics], { type: 'text/calendar' })), x = document.createElement('a'); x.href = u; x.download = 'tizkoret.ics'; document.body.append(x); x.click(); x.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }

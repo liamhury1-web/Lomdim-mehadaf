@@ -534,3 +534,5 @@ body:has(.toast:not([hidden])) .zoom{bottom:calc(70px + env(safe-area-inset-bott
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,#ff9f43 45%,transparent)}50%{box-shadow:0 0 0 10px transparent}}
 @media (prefers-reduced-motion: reduce){.pnode.now .dot{animation:none}}
 #gcal{text-decoration:none;text-align:center}
+.pnode button.dot{font:inherit;color:inherit;cursor:pointer;padding:0}
+.pnode button.dot:active{transform:scale(.94)}

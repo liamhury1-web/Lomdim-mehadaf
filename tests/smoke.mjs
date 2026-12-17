@@ -204,6 +204,7 @@ await step('מאמן במסך הבית: מטרה על כמה סטים, משימ�
   await pg.click('[data-sid="t1"]'); await pg.click('[data-sid="t2"]'); await pg.click('[data-a=build]'); await pg.waitForSelector('.today .ctask');
   if (await pg.locator('.pnode').count() < 7) throw new Error('הדרך קצרה מדי');
   if (!(await pg.getAttribute('#gcal', 'href')).startsWith('https://calendar.google.com/')) throw new Error('אין קישור ליומן');
+  await pg.click('.pnode.next .dot >> nth=1'); await pg.waitForSelector('#toast:not([hidden])'); if (!/לומדים|מתרגלים|בודקים|חזרה|היום הגדול/.test(await pg.innerText('#toast'))) throw new Error('לחיצה על יום בדרך לא הראתה מה יש בו');
   const tx = await pg.innerText('.today'); if (!(tx.includes('בדיקה') && tx.includes('סט שני'))) throw new Error('המשימות לא מתחלקות בין הסטים: ' + tx.replace(/\n/g, ' '));
   const name = await pg.innerText('.ctask strong'); await pg.click('[data-task="0"]');
   for (let i = 0; i < 30; i++) {
