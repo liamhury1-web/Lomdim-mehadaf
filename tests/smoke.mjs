@@ -178,11 +178,63 @@ await step('אמריקאיות עם תמונות: דגלים, אימוג׳י ו�
   if (seen.size < 3) throw new Error('נראו ' + seen.size);
   await pg.unroute('https://*.wikipedia.org/**', wh); await quit();
 });
+await step('יצירה מהירה: התרגול נפתח תוך 10 שניות, והשאר מגיע ברקע', async () => {
+  const mk = (n, tag) => ({ title: 'חיות', termLang: 'en', defLang: 'he', cards: Array.from({ length: n }, (_, i) => ({ term: tag + i, def: 'תרגום ' + tag + i })),
+    mcq: Array.from({ length: n }, (_, i) => ({ q: 'שאלה ' + tag + i + '?', options: ['א', 'ב', 'ג', 'ד'], answer: 0, explain: '' })) });
+  let fullHave = null;
+  const gh = async r => { let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch {}
+    if (b.mode !== 'text') return r.fallback();
+    if (b.quick) { await new Promise(z => setTimeout(z, 1500)); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: mk(6, 'q'), model: 'fast' }) }); }
+    fullHave = b.have; await new Promise(z => setTimeout(z, 4000)); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: mk(15, 'f'), model: 'full' }) }); };
+  await pg.route('**/api/generate', gh);
+  await pg.goto(BASE + '/'); await pg.evaluate(() => localStorage.clear()); await pg.reload();
+  await pg.click('.pick[data-a=topic]'); await pg.waitForSelector('#topic'); await pg.fill('#topic', 'חיות באנגלית');
+  const t0 = Date.now(); await pg.click('[data-a=text]');
+  await pg.waitForSelector('.settitle', { timeout: 10000 }); const ms = Date.now() - t0;
+  await pg.waitForFunction(() => { const s = JSON.parse(localStorage.getItem('lomdim_sets_v1') || '[]')[0]; return s && s.cards.length >= 21; }, null, { timeout: 15000 });
+  if (!fullHave || fullHave.length < 6) throw new Error('החלק המלא לא קיבל את מה שכבר יש');
+  console.log('   ⏱ התרגול נפתח אחרי ' + (ms / 1000).toFixed(1) + ' שניות');
+  await pg.unroute('**/api/generate', gh);
+});
+await step('מאמן: בונים דרך, עושים משימה, והיא מסומנת', async () => {
+  await pg.goto(BASE + '/'); await pg.evaluate(s => { localStorage.clear(); localStorage.setItem('lomdim_sets_v1', s); }, JSON.stringify([SET])); await pg.reload();
+  await pg.click('[data-open="t1"]'); await pg.waitForSelector('.settitle'); await pg.click('[data-a=coach]');
+  await pg.fill('#cgoal', 'מבחן באנגלית'); await pg.click('[data-min="5"]'); await pg.click('[data-a=build]'); await pg.waitForSelector('.today .ctask');
+  if (await pg.locator('.pnode').count() < 7) throw new Error('הדרך קצרה מדי');
+  if (!(await pg.getAttribute('#gcal', 'href')).startsWith('https://calendar.google.com/')) throw new Error('אין קישור ליומן');
+  const name = await pg.innerText('.ctask strong'); await pg.click('[data-task="0"]');
+  for (let i = 0; i < 25; i++) {
+    if (await pg.locator('.today').count()) break;
+    if (await pg.locator('[data-f=yes]').count()) await pg.click('[data-f=yes]');
+    else if (await pg.locator('[data-o]').count()) { await pg.click('[data-o="0"]'); if (await pg.locator('[data-n]').count()) await pg.click('[data-n]'); }
+    else if (await pg.locator('[data-a=quit]').count()) await pg.click('[data-a=quit]');
+    else if (await pg.locator('[data-r=quit], [data-back]').count()) await pg.click('[data-r=quit], [data-back] >> nth=0');
+    await pg.waitForTimeout(60);
+  }
+  if (!(await pg.locator('.today').count())) { await pg.goto(BASE + '/'); await pg.click('[data-coach]'); }
+  await pg.waitForSelector('.ctask.ok', { timeout: 5000 }).catch(() => { throw new Error('המשימה "' + name + '" לא סומנה'); });
+  await pg.goto(BASE + '/'); const card = await pg.innerText('.coachcard'); if (!/1\/1/.test(card)) throw new Error('כרטיס הבית: ' + card);
+});
 await step('גודל טקסט: מגדילים, נשמר, וחוזרים ל-100%', async () => {
   await pg.goto(BASE + '/'); await pg.click('#zbtn'); await pg.click('[data-z="1"]'); await pg.click('[data-z="1"]');
   if ((await pg.innerText('#zval')).trim() !== '130%') throw new Error(await pg.innerText('#zval'));
   await pg.reload(); const z = await pg.evaluate(() => document.getElementById('app').style.zoom); if (z !== '1.3') throw new Error('zoom=' + z);
   await pg.click('#zbtn'); await pg.click('[data-z="0"]'); if (await pg.evaluate(() => document.getElementById('app').style.zoom)) throw new Error('לא חזר');
+});
+
+await step('בלי אינטרנט: האפליקציה נפתחת והתרגול עובד', async () => {
+  const c2 = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'he-IL' });
+  const p = await c2.newPage(); const e2 = []; p.on('pageerror', e => e2.push(String(e.message || e)));
+  await p.route('https://fonts.googleapis.com/**', r => r.abort());
+  await p.goto(BASE + '/'); await p.evaluate(s => localStorage.setItem('lomdim_sets_v1', s), JSON.stringify([SET]));
+  await p.evaluate(() => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('אין service worker')), 10000))])); await p.reload(); await p.waitForSelector('[data-open="t1"]');
+  await p.waitForFunction(async () => (await caches.keys()).some(k => k.startsWith('lomdim-v')), null, { timeout: 10000 });
+  await c2.setOffline(true); await p.reload(); await p.waitForSelector('[data-open="t1"]');
+  if (await p.locator('#offline:not([hidden])').count() !== 1) throw new Error('אין הודעת אופליין');
+  await p.click('[data-open="t1"]'); await p.waitForSelector('.settitle'); await p.click('.modes [data-mode=mcq]'); await p.waitForSelector('.opt');
+  for (let i = 0; i < 30 && !(await p.locator('.result').count()); i++) { await p.click('[data-o="0"]'); await p.click('[data-n]'); }
+  await p.waitForSelector('.result'); await c2.close();
+  if (e2.length) throw new Error(e2[0]);
 });
 
 check(errs.length === 0, 'אין שגיאות קוד בדף', errs.slice(0, 3).join(' | '));

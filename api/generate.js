@@ -1,6 +1,8 @@
 // Server side of "לומדים מהדף": turns page photos or a typed topic into study material with Google Gemini (free tier).
 // Needs GEMINI_API_KEY in Vercel → Settings → Environment Variables. Optional: GEMINI_MODEL (comma-separated list).
 const MODELS = (process.env.GEMINI_MODEL || 'gemini-flash-latest,gemini-flash-lite-latest,gemini-2.5-flash,gemini-2.5-flash-lite').split(',');
+// the fastest models first: used for the first quick part of a set, 1v1 quizzes and grading, where speed matters most
+const FAST = (process.env.GEMINI_FAST || 'gemini-flash-lite-latest,gemini-2.5-flash-lite,gemini-flash-latest').split(',');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 const READING = `Reading passages, with comprehension questions (grade 1-2: 3-4 questions, otherwise 4-6).
@@ -169,6 +171,10 @@ const askOpenAI = (parts, max) => askCompat('openai', 'https://api.openai.com/v1
 const askGroq = (parts, max) => askCompat('groq', 'https://api.groq.com/openai/v1', GROQ_KEY, GROQ_MODELS, parts, max);
 const providerOf = m => /^claude/.test(m || '') ? 'claude' : /^openai/.test(m || '') ? 'openai' : /^groq/.test(m || '') ? 'groq' : 'gemini';
 
+
+const QUICK = `\nFAST FIRST PART: the student is waiting. Write ONLY up to 8 flashcards (if the material has terms) and exactly 6 multiple-choice questions, the most central ones. No lesson, no reading, no letter games, no topics. Keep every string short.`;
+const haveNote = h => { const t = (Array.isArray(h) ? h : []).slice(0, 60).map(x => String(x).slice(0, 120)).filter(Boolean); return t.length ? `\nThe set ALREADY HAS these items; do not repeat them or ask the same thing in other words, write different ones:\n- ${t.join('\n- ')}` : ''; };
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   // GET /api/generate?nikud=1 checks the connection to the Hebrew vocalizer
@@ -265,18 +271,18 @@ Reply ONLY JSON: {"title":"","mcq":[{"q":"","options":["","","",""],"answer":0,"
     const extra = [subject && 'Subject: ' + subject, level && 'Level: ' + level,
       lang && lang !== 'he' && 'Target language: ' + lang + ' (write the study content, words, sentences and texts in this language; explanations stay in Hebrew)',
       b.reading && 'Include 1 reading passage with comprehension questions in "reading".'].filter(Boolean).join('\n');
-    parts.push({ text: TEXT + (t || '(no text, build a good general set from the settings below)') + '\n"""\n' + extra + '\n\n' + FORMAT });
+    parts.push({ text: TEXT + (t || '(no text, build a good general set from the settings below)') + '\n"""\n' + extra + '\n\n' + FORMAT + (b.quick ? QUICK : haveNote(b.have)) });
   } else {
     const im = Array.isArray(b.images) ? b.images.slice(0, 4) : [];
     if (!im.length) return res.status(400).json({ code: 'bad_request' });
     for (const i of im) parts.push({ inline_data: { mime_type: i.type || 'image/jpeg', data: String(i.data || '') } });
-    parts.push({ text: PAGES + FORMAT + (b.note ? '\nStudent note: ' + String(b.note).slice(0, 300) : '') });
+    parts.push({ text: PAGES + FORMAT + (b.note ? '\nStudent note: ' + String(b.note).slice(0, 300) : '') + (b.quick ? QUICK : haveNote(b.have)) });
   }
 
   // Topic and story requests may use Google Search, so texts and facts follow real sources.
   // JSON mode and tools don't mix on every model, so a searched request asks for plain text and falls back to JSON mode.
   // Google Search only where texts must follow real sources (stories); it makes a request much slower
-  const story = b.mode === 'story', grounded = story || (b.mode === 'text' && !!b.reading);
+  const story = b.mode === 'story', grounded = !b.quick && (story || (b.mode === 'text' && !!b.reading));
   const t0 = Date.now();
   // A small thinking budget keeps answers fast but still checked; models that reject the setting get the request without it.
   let thinkOk = true;
@@ -371,7 +377,9 @@ Reply ONLY JSON: {"questions":[{"id":"","answer":0}],"cards":[{"id":"","pick":"o
 
   let result;
   const maxOut = b.mode === 'word' || b.mode === 'grade' ? 300 : b.mode === 'explain' ? 600 : b.mode === 'gloss' || b.mode === 'sents' ? 6000 : story ? 6000 : 8192;
-  try { result = await ask(parts, grounded, maxOut, b.mode === 'word' || b.mode === 'gloss' || b.mode === 'explain' || b.mode === 'grade' ? 0 : b.mode === 'sents' ? 512 : 1024); }
+  const fast = !!b.quick || b.mode === 'trivia' || b.mode === 'grade' || b.mode === 'explain' || b.mode === 'word';
+  const think = fast || b.mode === 'gloss' || story ? 0 : b.mode === 'sents' ? 512 : 1024;
+  try { result = await ask(parts, grounded, b.quick ? 3000 : b.mode === 'trivia' ? 3500 : maxOut, think, fast ? FAST : MODELS); }
   catch (e) {
     let ok = false;
     for (const [key, fn] of [[GROQ_KEY, askGroq], [CLAUDE_KEY, askClaude], [OPENAI_KEY, askOpenAI]]) {
@@ -383,7 +391,7 @@ Reply ONLY JSON: {"questions":[{"id":"","answer":0}],"cards":[{"id":"","pick":"o
 
   const grade = gradeOf(b.level), lang = String(b.lang || '').slice(0, 2), marks = {};
   // 1) other languages: a second, separate proofreading pass only for the vowel marks
-  if ((story || b.mode === 'text') && MARKS[lang] && grade <= 10 && Date.now() - t0 < 70000) {
+  if (!b.quick && (story || b.mode === 'text') && MARKS[lang] && grade <= 10 && Date.now() - t0 < 70000) {
     const part = story ? { reading: result.reading } : { reading: result.reading || [], cards: result.cards || [] };
     try {
       const fixed = await ask([{ text: `You are a meticulous proofreader of learner texts. Check every word of every string below and make the ${MARKS[lang]}. Fix any mark that is wrong or missing. Do not change any word, spelling, punctuation, Hebrew text or the JSON structure. Reply ONLY the corrected JSON.\n\n` + JSON.stringify(part) }], false, 6000, 512);

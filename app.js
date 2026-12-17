@@ -1,6 +1,18 @@
 (function(){
 'use strict';
 const app = document.getElementById('app');
+/* offline: a small notice; everything already saved keeps working */
+function netState(){ const el = document.getElementById('offline'); if (el) el.hidden = navigator.onLine !== false; }
+window.addEventListener('online', netState); window.addEventListener('offline', netState); netState();
+// while online, keep the pictures of a set's questions on the phone, for practice without internet
+function warmPics(s){
+  if (navigator.onLine === false) return;
+  const os = [...s.mcq, ...s.reading.flatMap(r => r.q)].flatMap(m => m.o || []);
+  os.forEach(o => { const p = picOf(o); if (!p) return;
+    if (p.k === 'flag' && /^[a-z]{2}(-[a-z]{2,3})?$/i.test(p.v)) { const im = new Image(); im.src = `https://flagcdn.com/w320/${p.v.toLowerCase()}.png`; }
+    else if (p.k === 'wiki') wikiThumb(p.v).then(src => { if (src) { const im = new Image(); im.src = src; } });
+  });
+}
 /* text size for every page: one button, steps in percent, remembered on this phone */
 const ZOOMS = [80, 90, 100, 115, 130, 150, 175, 200];
 function applyZoom(z){
@@ -267,7 +279,7 @@ function fixSet(s){
     termLang: s.termLang || '', defLang: s.defLang || '', alphabet: !!s.alphabet, example: !!s.example,
     cards: arr(s.cards), mcq: arr(s.mcq), scr: arr(s.scr), topics: arr(s.topics), lesson: arr(s.lesson), reading: arr(s.reading),
     known: s.known && typeof s.known === 'object' ? s.known : {}, best: s.best && typeof s.best === 'object' ? s.best : {},
-    srs: s.srs && typeof s.srs === 'object' ? s.srs : {}, folder: typeof s.folder === 'string' ? s.folder.slice(0, 40) : '', last: typeof s.last === 'string' ? s.last : '', nextStory: s.nextStory && s.nextStory.r ? s.nextStory : undefined, vok: s.vok && typeof s.vok === 'object' ? s.vok : {}, wordTr: s.wordTr && typeof s.wordTr === 'object' ? s.wordTr : {}, sentInfo: s.sentInfo && typeof s.sentInfo === 'object' ? s.sentInfo : {}, level: typeof s.level === 'string' ? s.level.slice(0, 30) : '', learn: typeof s.learn === 'string' ? s.learn.slice(0, 5) : '', challenge: s.challenge && typeof s.challenge === 'object' ? s.challenge : null };
+    srs: s.srs && typeof s.srs === 'object' ? s.srs : {}, folder: typeof s.folder === 'string' ? s.folder.slice(0, 40) : '', last: typeof s.last === 'string' ? s.last : '', nextStory: s.nextStory && s.nextStory.r ? s.nextStory : undefined, vok: s.vok && typeof s.vok === 'object' ? s.vok : {}, wordTr: s.wordTr && typeof s.wordTr === 'object' ? s.wordTr : {}, sentInfo: s.sentInfo && typeof s.sentInfo === 'object' ? s.sentInfo : {}, level: typeof s.level === 'string' ? s.level.slice(0, 30) : '', learn: typeof s.learn === 'string' ? s.learn.slice(0, 5) : '', challenge: s.challenge && typeof s.challenge === 'object' ? s.challenge : null, coach: s.coach && typeof s.coach === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(s.coach.date || '') ? s.coach : undefined };
 }
 
 /* An option like "five (חמש)" gives the answer away: drop a bracketed part written in another script than the option itself. */
@@ -835,6 +847,7 @@ let homeFolder = '', manageSets = false, delArmId = '';
 let createTab = 'photo';
 function startCreate(tab){ createTarget = null; pages = []; createTab = tab || 'photo'; viewCreate(); }
 function viewHome(){
+  coachTick();
   leave(); curView = 'home'; tint(null);
   const due = totalDue(), folders = [...new Set(sets.map(s => s.folder).filter(Boolean))].sort();
   if (homeFolder && !folders.includes(homeFolder)) homeFolder = '';
@@ -848,6 +861,7 @@ function viewHome(){
     ${installHtml()}
     ${sets.length ? `
       ${st.answers ? `<div class="statsbar"><span class="pill">🔥 ${sk} ${sk === 1 ? 'יום' : 'ימים'} ברצף</span><span class="pill">⭐ ${(st.points || 0).toLocaleString('he-IL')}</span>${nb ? `<button type="button" class="pill" data-a="badges">🏅 ${nb} תגים</button>` : ''}</div>` : ''}
+      ${coachHomeCard()}
       ${due ? `<button class="btn colored wide big" data-c="3" data-a="daily">🔁 חזרה יומית <small>${due} פריטים מחכים לך</small></button>` : ''}
       <div class="newrow">
         <button class="btn primary grow big" data-a="photo">${I.cam} צלם דף</button>
@@ -884,6 +898,7 @@ function viewHome(){
     </details>` : ''}`;
   const ci = document.getElementById('anycode'); if (ci) ci.onkeydown = e => { if (e.key === 'Enter') openCode(); };
   app.onclick = async e => {
+    const cc = e.target.closest('[data-coach]'); if (cc) { const x = getSet(cc.dataset.coach); if (x) return viewCoach(x); }
     const o = e.target.closest('[data-open]'); if (o) { manageSets = false; return viewSet(getSet(o.dataset.open)); }
     const ds = e.target.closest('[data-delset]');
     if (ds) { const id = ds.dataset.delset; if (delArmId === id) { const x = getSet(id); delArmId = ''; if (x) { const at = sets.indexOf(x); removeSet(x); undoToast('הסט נמחק', () => { sets.splice(Math.min(at, sets.length), 0, x); persist(); if (curView === 'home') viewHome(); }); } if (!sets.length) manageSets = false; } else { delArmId = id; setTimeout(() => { if (delArmId === id) { delArmId = ''; if (curView === 'home') viewHome(); } }, 3500); } return viewHome(); }
@@ -1011,6 +1026,19 @@ function viewNeedCode(retry){
   app.onsubmit = e => { e.preventDefault(); const v = document.getElementById('code').value.trim(); if (!v) return; lset(CODEKEY, v); retry(); };
 }
 
+// fast first part: a few questions from the quickest model, so practice opens within seconds; null when it is not there in time
+async function quickPart(payload, outer){
+  const ctl = new AbortController(), stop = () => ctl.abort(), t = setTimeout(stop, QUICK_MS);
+  outer.addEventListener('abort', stop);
+  try { return await callApi({ ...payload, quick: true }, ctl.signal); }
+  catch(e) { if (outer.aborted) throw e; if (e && ['need_code', 'offline', 'no_server'].includes(e.code)) throw e; return null; }
+  finally { clearTimeout(t); outer.removeEventListener('abort', stop); }
+}
+const QUICK_MS = 10000;
+const haveOf = s => [...s.cards.map(c => c.t), ...s.mcq.map(m => m.q)].slice(0, 60);
+// what the rest of the set added, said in one short line
+function addedNote(before, s){ const n = s.cards.length + s.mcq.length - before; return n > 0 ? `נוספו עוד ${n} שאלות וכרטיסיות ✨` : ''; }
+
 async function generateText(target, text, opts){
   opts = opts || {};
   const label = [opts.subject, opts.level, text].filter(Boolean).join(' · ') || 'תרגול חדש';
@@ -1020,36 +1048,64 @@ async function generateText(target, text, opts){
       ${mascot('think', mascotKind(target, [opts.subject, opts.lang && opts.lang !== 'he' ? 'english' : '', text].join(' ')))}
       <h2>בונה תרגול</h2>
       <p class="muted" dir="auto">${esc(label.length > 80 ? label.slice(0, 78) + '…' : label)}</p>
-      <p class="small muted">זה לוקח בדרך כלל חצי דקה עד דקה.</p>
+      <p class="small muted" id="wait">עוד כמה שניות…</p>
       <button class="btn" type="button" data-a="stop">עצור</button>
     </div>${gameZone()}`;
   cleanup = startGames();
   const ctl = new AbortController();
   app.onclick = e => { if (e.target.closest('[data-a="stop"]')) ctl.abort(); };
-  try {
-    // a long text is sent in parts, two at a time, and everything goes into one set
-    const chunks = [];
-    if (text.length <= 11000) chunks.push(text);
-    else { let cur = ''; for (const para of text.split(/\n+/)) { if (cur && (cur + '\n' + para).length > 10000) { chunks.push(cur); cur = ''; } cur = cur ? cur + '\n' + para : para; while (cur.length > 10000) { chunks.push(cur.slice(0, 10000)); cur = cur.slice(10000); } } if (cur.trim()) chunks.push(cur); }
-    const st = app.querySelector('.working .muted'); if (chunks.length > 1 && st) st.textContent = `טקסט ארוך: עובד על ${chunks.length} חלקים`;
-    const results = new Array(chunks.length); let nxt = 0, done = 0;
-    const work = async () => { while (nxt < chunks.length) { const k = nxt++;
-      results[k] = await callApi({ mode: 'text', text: chunks[k], subject: opts.subject || '', level: opts.level || '', lang: opts.lang || '', reading: !!opts.reading && k === 0 }, ctl.signal);
-      done++; if (chunks.length > 1 && st) st.textContent = `טקסט ארוך: ${done} מתוך ${chunks.length} חלקים מוכנים`; } };
-    await Promise.all([work(), work()]);
-    const data = results[0];
-    const part = normalize(data && data.result);
-    results.slice(1).forEach(d => { const p2 = normalize(d && d.result); ['cards', 'mcq', 'scr', 'topics', 'reading'].forEach(f => part[f].push(...p2[f])); });
-    const raw = data && data.result;
-    if (raw && raw.blocked) throw { code: 'blocked' };
-    if (raw && raw.unclear) throw { code: 'unclear', suggest: Array.isArray(raw.suggest) ? raw.suggest.map(x => String(x).slice(0, 60)).filter(Boolean).slice(0, 3) : [] };
-    if (!(part.cards.length || part.mcq.length || part.reading.length)) throw { code: 'empty' };
-    const s = target || fixSet({ title: '' });
-    mergeInto(s, part);
+  // a long text is sent in parts, two at a time, and everything goes into one set
+  const chunks = [];
+  if (text.length <= 11000) chunks.push(text);
+  else { let cur = ''; for (const para of text.split(/\n+/)) { if (cur && (cur + '\n' + para).length > 10000) { chunks.push(cur); cur = ''; } cur = cur ? cur + '\n' + para : para; while (cur.length > 10000) { chunks.push(cur.slice(0, 10000)); cur = cur.slice(10000); } } if (cur.trim()) chunks.push(cur); }
+  const base = k => ({ mode: 'text', text: chunks[k], subject: opts.subject || '', level: opts.level || '', lang: opts.lang || '', reading: !!opts.reading && k === 0 });
+  const finish = (s, data) => {
     if (!s.title || s.title === 'סט ללא שם') s.title = label.slice(0, 40);
     if (!target && opts.subject && !s.folder) s.folder = opts.subject;
     if (opts.level) s.level = opts.level;
     if (opts.lang && opts.lang !== 'he') s.learn = opts.lang;
+  };
+  const check = raw => {
+    if (raw && raw.blocked) throw { code: 'blocked' };
+    if (raw && raw.unclear) throw { code: 'unclear', suggest: Array.isArray(raw.suggest) ? raw.suggest.map(x => String(x).slice(0, 60)).filter(Boolean).slice(0, 3) : [] };
+  };
+  // the full set: every part of the text, told what the set already has so nothing repeats
+  async function full(s, signal, onStep){
+    const results = new Array(chunks.length); let nxt = 0, done = 0;
+    const work = async () => { while (nxt < chunks.length) { const k = nxt++;
+      results[k] = await callApi({ ...base(k), have: haveOf(s) }, signal); done++; if (onStep) onStep(done); } };
+    await Promise.all([work(), work()]);
+    const data = results[0], part = normalize(data && data.result);
+    results.slice(1).forEach(d => { const p2 = normalize(d && d.result); ['cards', 'mcq', 'scr', 'topics', 'reading', 'lesson'].forEach(f => part[f].push(...p2[f])); });
+    return { data, part };
+  }
+  try {
+    const s = target || fixSet({ title: '' });
+    // 1) a fast first part, so practice starts within seconds
+    const q = await quickPart(base(0), ctl.signal);
+    if (q) {
+      check(q.result);
+      const p1 = normalize(q.result);
+      if (p1.cards.length + p1.mcq.length >= 3) {
+        mergeInto(s, p1); finish(s, q); saveSet(s); viewSet(s); nikudNote(q);
+        toast('אפשר להתחיל! עוד שאלות בדרך…');
+        // 2) the rest arrives in the background and is checked by a second AI
+        job('more:' + s.id, async () => {
+          const before = s.cards.length + s.mcq.length;
+          try { const { data, part } = await full(s, new AbortController().signal); if (!sets.includes(s)) return;
+            mergeInto(s, part); saveSet(s); verifySet(s, data && data.model);
+            const note = addedNote(before, s); if (note) { toast(note); if (curView === 'set' && shownSet === s) viewSet(s); } }
+          catch(e) { verifySet(s, q.model); }
+        });
+        return;
+      }
+    }
+    // no fast part in time: wait for the full set
+    const st = document.getElementById('wait'); if (st) st.textContent = chunks.length > 1 ? `טקסט ארוך: עובד על ${chunks.length} חלקים` : 'עוד רגע…';
+    const { data, part } = await full(s, ctl.signal, d => { if (st && chunks.length > 1) st.textContent = `טקסט ארוך: ${d} מתוך ${chunks.length} חלקים מוכנים`; });
+    check(data && data.result);
+    if (!(part.cards.length || part.mcq.length || part.reading.length)) throw { code: 'empty' };
+    mergeInto(s, part); finish(s, data);
     saveSet(s); viewSet(s); nikudNote(data); verifySet(s, data && data.model);
   } catch(e) {
     if (e && e.name === 'AbortError') return viewCreate();
@@ -1075,7 +1131,7 @@ async function generate(target, note){
       ${mascot('think', mascotKind(target, note))}
       <h2>קורא את הדפים</h2>
       <p class="muted" id="st">מכין את התמונות…</p>
-      <p class="small muted">זה לוקח בדרך כלל 15–40 שניות.</p>
+      <p class="small muted">התרגול נפתח תוך כמה שניות.</p>
       <button class="btn" type="button" data-a="stop">עצור</button>
     </div>${gameZone()}`;
   cleanup = startGames();
@@ -1090,39 +1146,68 @@ async function generate(target, note){
   prepared.forEach(img => { if (cur.length && (cur.length >= 3 || size + img.data.length > 3e6)) { chunks.push(cur); cur = []; size = 0; } cur.push(img); size += img.data.length; });
   if (cur.length) chunks.push(cur);
   const s = target || fixSet({ title: '' });
+  const starts = []; let k = 1; chunks.forEach(c => { starts.push(k); k += c.length; });
+  const req = (i, extra) => ({ mode: 'pages', images: chunks[i], note, from: starts[i], to: starts[i] + chunks[i].length - 1, total: pages.length, first: i === 0, ...extra });
   // two requests at a time, so many pages don't wait for each other; results are merged in page order
-  let ok = 0, lastErr = null, cancelled = false, stop = false, finished = 0, next = 0, usedModel = '';
-  const parts = new Array(chunks.length), starts = []; let k = 1; chunks.forEach(c => { starts.push(k); k += c.length; });
-  const show = () => { st.textContent = pages.length > 1 ? `קורא ${pages.length} דפים · ${finished}/${chunks.length} מוכנים` : 'קורא את הדף'; };
-  show();
-  async function worker(){
-    while (!stop && next < chunks.length) {
-      const i = next++;
-      if (ctl.signal.aborted) { cancelled = true; stop = true; return; }
-      try {
-        const data = await callApi({ mode: 'pages', images: chunks[i], note, from: starts[i], to: starts[i] + chunks[i].length - 1, total: pages.length, first: i === 0 }, ctl.signal);
-        const part = normalize(data && data.result);
-        if (part.cards.length || part.mcq.length || part.scr.length || part.lesson.length) { parts[i] = part; ok++; usedModel = (data && data.model) || usedModel; }
-        else lastErr = { code: data && data.result && data.result.blocked ? 'blocked' : data && data.result && data.result.notstudy ? 'notstudy' : 'empty' };
-      } catch(e) {
-        if (e && e.name === 'AbortError') { cancelled = true; stop = true; return; }
-        lastErr = e;
-        if (['need_code','rate','no_key','offline','no_server'].includes(e && e.code)) { stop = true; return; }
+  async function runAll(signal, onStep){
+    let ok = 0, lastErr = null, cancelled = false, stop = false, finished = 0, next = 0, usedModel = '';
+    const parts = new Array(chunks.length);
+    async function worker(){
+      while (!stop && next < chunks.length) {
+        const i = next++;
+        if (signal.aborted) { cancelled = true; stop = true; return; }
+        try {
+          const data = await callApi(req(i, { have: haveOf(s) }), signal);
+          const part = normalize(data && data.result);
+          if (part.cards.length || part.mcq.length || part.scr.length || part.lesson.length) { parts[i] = part; ok++; usedModel = (data && data.model) || usedModel; }
+          else lastErr = { code: data && data.result && data.result.blocked ? 'blocked' : data && data.result && data.result.notstudy ? 'notstudy' : 'empty' };
+        } catch(e) {
+          if (e && e.name === 'AbortError') { cancelled = true; stop = true; return; }
+          lastErr = e;
+          if (['need_code','rate','no_key','offline','no_server'].includes(e && e.code)) { stop = true; return; }
+        }
+        finished++; if (onStep) onStep(finished);
       }
-      finished++; show();
     }
+    await Promise.all([worker(), worker()]);
+    parts.forEach(p => { if (p) mergeInto(s, p); });
+    return { ok, lastErr, cancelled, usedModel };
   }
-  await Promise.all([worker(), worker()]);
-  if (lastErr && lastErr.code === 'need_code' && !ok) return viewNeedCode(() => generate(target, note));
-  parts.forEach(p => { if (p) mergeInto(s, p); });
-  if (ok) {
-    if (!s.title || s.title === 'סט ללא שם') s.title = 'סט חדש';
-    pages.forEach(p => URL.revokeObjectURL(p.url)); pages = [];
-    saveSet(s); viewSet(s); verifySet(s, usedModel);
-    if (cancelled) toast('נעצר. מה שכבר נוצר נשמר');
-    else if (ok < chunks.length) toast('חלק מהדפים לא נקראו, השאר נשמרו');
+  const done = () => { if (!s.title || s.title === 'סט ללא שם') s.title = 'סט חדש'; pages.forEach(p => URL.revokeObjectURL(p.url)); pages = []; };
+  // 1) a fast first part from the first pages, so practice opens within seconds
+  st.textContent = pages.length > 1 ? `קורא ${pages.length} דפים · עוד כמה שניות…` : 'קורא את הדף · עוד כמה שניות…';
+  let q = null;
+  try { q = await quickPart(req(0), ctl.signal); }
+  catch(e) { if (e && e.name === 'AbortError') return viewCreate(''); if (e && e.code === 'need_code') return viewNeedCode(() => generate(target, note)); return viewCreate(errText(e)); }
+  const qr = q && q.result;
+  if (qr && qr.notstudy && chunks.length === 1) return viewCreate('זה לא נראה כמו דף לימוד. צלם דף עבודה, סיכום או רשימת מילים, מקרוב ובאור טוב.');
+  if (qr && qr.blocked && chunks.length === 1) return viewCreate('התוכן בתמונה לא מתאים לתרגול באפליקציה.');
+  const p1 = normalize(qr);
+  if (p1.cards.length + p1.mcq.length >= 3) {
+    mergeInto(s, p1); done(); saveSet(s); viewSet(s);
+    toast('אפשר להתחיל! עוד שאלות בדרך…');
+    // 2) the full reading of every page arrives in the background, then a second AI checks it
+    job('more:' + s.id, async () => {
+      const before = s.cards.length + s.mcq.length;
+      try { const r = await runAll(new AbortController().signal); if (!sets.includes(s)) return;
+        saveSet(s); verifySet(s, r.usedModel || q.model);
+        const n = addedNote(before, s); if (n) { toast(n); if (curView === 'set' && shownSet === s) viewSet(s); } }
+      catch(e) { verifySet(s, q.model); }
+    });
+    return;
+  }
+  // no fast part in time: read every page and wait
+  const show = f => { st.textContent = pages.length > 1 ? `קורא ${pages.length} דפים · ${f}/${chunks.length} מוכנים` : 'קורא את הדף · עוד רגע…'; };
+  show(0);
+  const r = await runAll(ctl.signal, show);
+  if (r.lastErr && r.lastErr.code === 'need_code' && !r.ok) return viewNeedCode(() => generate(target, note));
+  if (r.ok) {
+    done(); saveSet(s); viewSet(s); verifySet(s, r.usedModel);
+    if (r.cancelled) toast('נעצר. מה שכבר נוצר נשמר');
+    else if (r.ok < chunks.length) toast('חלק מהדפים לא נקראו, השאר נשמרו');
   } else {
-    viewCreate(cancelled ? '' : lastErr && lastErr.code === 'notstudy' ? 'זה לא נראה כמו דף לימוד. צלם דף עבודה, סיכום או רשימת מילים, מקרוב ובאור טוב.' : lastErr && lastErr.code === 'blocked' ? 'התוכן בתמונה לא מתאים לתרגול באפליקציה.' : (lastErr && lastErr.code === 'empty' ? 'לא מצאתי בדפים חומר לתרגול. נסה צילום חד יותר, מקרוב ובאור טוב.' : errText(lastErr)));
+    const le = r.lastErr;
+    viewCreate(r.cancelled ? '' : le && le.code === 'notstudy' ? 'זה לא נראה כמו דף לימוד. צלם דף עבודה, סיכום או רשימת מילים, מקרוב ובאור טוב.' : le && le.code === 'blocked' ? 'התוכן בתמונה לא מתאים לתרגול באפליקציה.' : (le && le.code === 'empty' ? 'לא מצאתי בדפים חומר לתרגול. נסה צילום חד יותר, מקרוב ובאור טוב.' : errText(le)));
   }
 }
 
@@ -1246,7 +1331,11 @@ function mcqPool(s){
 }
 
 const MODE_NAME = { balloon:'הצל את הבלון', sentence:'בנה משפט', catch:'תפוס את הנכון', flash:'כרטיסיות', mcq:'אמריקאיות', match:'התאמת זוגות', write:'כתיבה', read:'קטע קריאה', scr:'סידור אותיות', dict:'הכתבה', case:'גדולות וקטנות', test:'מבחן', review:'חזרה' };
+let shownSet = null;
 function viewSet(s){
+  if (s && coachTick() === s) return viewCoach(s);
+  shownSet = s;
+  setTimeout(() => { try { warmPics(s); } catch(e){} }, 1500);
   leave(); curView = 'set';
   if (!s) return viewHome();
   tint(s.color);
@@ -1279,10 +1368,12 @@ function viewSet(s){
       ${n ? `<div class="row"><div class="meter grow"><i style="width:${Math.round(k / n * 100)}%"></i></div><span class="small count">יודע ${k} מתוך ${n}</span></div>` : ''}
       ${challengeHtml(s)}
     </div>
+    ${coachOn(s) ? `<button class="coachcard slim" data-a="coach"><span class="cc-ic">🎯</span><span class="cc-tx"><strong>המשימה של היום</strong><span class="small" dir="auto">${esc(s.coach.goal)} · עוד ${dayDiff(today(), s.coach.date)} ימים</span></span><span class="cc-pr">${((s.coach.log || {})[today()] || { done: [] }).done.length}/${coachTasks(s, today()).length}</span></button>` : ''}
     ${any ? `<button class="btn colored wide big" data-c="2" data-a="go">▶ התחל לתרגל${due ? ` <small>${due} מילים לחזרה היום</small>` : ''}</button>` : ''}
     <h2 class="sech">📚 ללמוד ולתרגל</h2>
     <div class="modes">${main.map(tile).join('')}</div>
     ${more.length ? `<h2 class="sech">🎮 משחקים</h2><div class="modes small">${more.map(tile).join('')}</div>` : ''}
+    ${any && !coachOn(s) ? `<button class="btn wide coachbtn" data-a="coach">🎯 מאמן אישי <small>בונה לך דרך עד המבחן</small></button>` : ''}
     <div class="row extras">${mp.length >= 4 ? `<button class="btn grow" data-mode="vs">⚔️ מול חבר</button>` : ''}<button class="btn grow" data-mode="videos">🎬 סרטונים בנושא</button></div>`;
   app.onclick = e => {
     const m = e.target.closest('[data-mode]');
@@ -1292,6 +1383,7 @@ function viewSet(s){
     if (a.dataset.a === 'share') return shareSet(s);
     if (a.dataset.a === 'edit') return viewEditSet(s);
     if (a.dataset.a === 'go') return startMode(s, 'go');
+    if (a.dataset.a === 'coach') return s.coach ? viewCoach(s) : viewCoachSetup(s);
   };
   prepareAhead(s);
 }
@@ -2355,8 +2447,185 @@ async function openShortLink(code){
     return viewImport(setFromSlim(o));
   } catch(e) { history.replaceState(null, '', location.pathname); viewHome(); toast('הקישור הזה כבר לא פעיל. בקש מהחבר לשלוח את הסט שוב.'); }
 }
+/* ---------------- coach: a goal, a path of days to it, and today's tasks ---------------- */
+// Everything is computed on the phone from the goal date and what the set has, so it works offline and costs nothing.
+// The plan is worked out again each day from the days left: a missed day just shows grey, and the path re-balances itself.
+const dayDiff = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / DAY);
+const addDays = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return today(x); };
+const COACH_MINS = [5, 10, 15, 20];
+const CHEER = ['כל יום קטן מקרב אותך למטרה 💪', 'עוד צעד אחד, ואתה שם!', 'מתאמנים קצת, מצליחים הרבה ⭐', 'הראש שלך כבר מתחמם 🔥', 'רצף זה כוח. ממשיכים!', 'אתה בדרך הנכונה 🚀'];
+const coachOn = s => !!(s && s.coach && s.coach.date && dayDiff(today(), s.coach.date) >= 0);
+function coachPhase(s, day){
+  const c = s.coach, left = dayDiff(day, c.date), total = Math.max(1, dayDiff(c.start, c.date));
+  if (left < 0) return 'past';
+  if (left === 0) return 'goal';
+  if (left === 1) return 'final';
+  // the last part (at least 2 days) is for testing yourself, the first third for learning, practice in between
+  const passed = total - left;
+  if (left <= Math.max(2, Math.round(total * 0.25))) return 'test';
+  return passed < Math.max(1, Math.round(total * 0.3)) ? 'learn' : 'practice';
+}
+const PHASE = { learn: ['📖', 'לומדים'], practice: ['✏️', 'מתרגלים'], test: ['📝', 'בודקים את עצמנו'], final: ['⭐', 'חזרה אחרונה'], goal: ['🎯', 'היום הגדול'], past: ['✔️', ''] };
+// what to do on a given day: a short list of tasks from what this set can do
+function coachTasks(s, day){
+  const c = s.coach, ph = coachPhase(s, day);
+  if (ph === 'past') return [];
+  const n = s.cards.length, mp = mcqPool(s).length, any = n + s.mcq.length > 0, idx = Math.max(0, dayDiff(c.start, day));
+  const games = [['match', '🧩', 'התאמת זוגות', n >= 3], ['balloon', '🎈', 'הצל את הבלון', balloonWords(s).length >= 3], ['catch', '🧺', 'תפוס את הנכון', mp >= 3], ['sentence', '🧱', 'בנה משפט', sentencesOf(s).length >= 3]].filter(g => g[3]);
+  const game = games.length ? games[idx % games.length] : null;
+  const T = (mode, icon, name, goal) => ({ mode, icon, name, goal });
+  const per = Math.max(5, Math.round(c.mins * 0.9));
+  let list = [];
+  if (ph === 'goal') list = [T('go', '🔁', 'חזרה קצרה לפני', 6)];
+  else if (ph === 'final') list = [T('test', '📝', 'מבחן מסכם', 10), T('go', '🔁', 'חזרה על מה שקשה', per)];
+  else if (ph === 'learn') list = [idx === 0 && s.lesson.length ? T('lesson', '📘', 'שיעור קצר', 0) : null, n ? T('flash', '🃏', 'כרטיסיות', per) : T('mcq', '🔤', 'אמריקאיות', per), game && T(game[0], game[1], game[2], per)];
+  else if (ph === 'practice') list = [dueIds(s).length ? T('go', '🔁', 'חזרה על מילים שקשות לך', per) : null, mp ? T('mcq', '🔤', 'אמריקאיות', per) : null, n && idx % 2 ? T('write', '✍️', 'כתיבה', per) : null, game && T(game[0], game[1], game[2], per)];
+  else list = [T('test', '📝', 'מבחן', 10), T('go', '🔁', 'חזרה על מה שקשה', per), game && T(game[0], game[1], game[2], per)];
+  list = list.filter(Boolean);
+  // a goal the set can actually reach (a small set has fewer cards than minutes)
+  const cap = { flash: n, write: n, match: n, balloon: balloonWords(s).length, mcq: mp, catch: mp, sentence: sentencesOf(s).length, go: n + s.mcq.length, test: n + s.mcq.length };
+  list.forEach(t => { if (t.goal) t.goal = Math.max(3, Math.min(t.goal, cap[t.mode] || t.goal)); });
+  const many = c.mins <= 5 ? 1 : c.mins <= 10 ? 2 : 3;
+  return list.slice(0, ph === 'goal' ? 1 : many);
+}
+const coachLog = (s, day) => { const c = s.coach; c.log = c.log || {}; return c.log[day] || (c.log[day] = { done: [] }); };
+const dayDone = (s, day) => { const t = coachTasks(s, day), l = (s.coach.log || {})[day]; return t.length > 0 && !!l && t.every((_, i) => l.done.includes(i)); };
+function coachStreak(s){
+  let n = 0, d = today();
+  if (!dayDone(s, d)) d = addDays(d, -1);
+  while (dayDiff(s.coach.start, d) >= 0 && dayDone(s, d)) { n++; d = addDays(d, -1); }
+  return n;
+}
+// a task counts as done when the student answered enough after starting it from the coach (or read for a while)
+let coachRun = null;
+function coachTick(){
+  if (!coachRun) return null;
+  const r = coachRun, s = getSet(r.sid); coachRun = null;
+  if (!s || !s.coach) return null;
+  const gained = (stats().answers || 0) - r.ans0, secs = (Date.now() - r.t0) / 1000;
+  const ok = r.goal === 0 ? secs >= 40 : gained >= r.goal || (gained >= 4 && secs >= 120);
+  if (!ok) { if (gained > 0 || secs > 20) setTimeout(() => toast(`עוד קצת! ענית על ${gained} מתוך ${r.goal}`), 200); return s; }
+  const l = coachLog(s, r.day); if (!l.done.includes(r.i)) l.done.push(r.i);
+  saveSet(s);
+  setTimeout(() => toast(dayDone(s, r.day) ? '🎉 סיימת את המשימה של היום! 🔥 ' + coachStreak(s) + ' ברצף' : '✅ משימה הושלמה!'), 250);
+  return s;
+}
+function coachStart(s, i){
+  const t = coachTasks(s, today())[i]; if (!t) return;
+  coachRun = { sid: s.id, day: today(), i, goal: t.goal, ans0: stats().answers || 0, t0: Date.now() };
+  startMode(s, t.mode);
+}
+// the card on the home screen: today's task of the nearest goal
+function coachHomeCard(){
+  const act = sets.filter(coachOn).sort((a, b) => a.coach.date.localeCompare(b.coach.date));
+  if (!act.length) return '';
+  const s = act[0], d = today(), t = coachTasks(s, d), l = (s.coach.log || {})[d] || { done: [] }, done = t.filter((_, i) => l.done.includes(i)).length, left = dayDiff(d, s.coach.date);
+  const all = t.length && done === t.length;
+  return `<button class="coachcard${all ? ' alldone' : ''}" data-coach="${esc(s.id)}">
+    <span class="cc-ic">${all ? '✅' : '🎯'}</span>
+    <span class="cc-tx"><strong>${all ? 'סיימת להיום!' : 'המשימה של היום'}</strong>
+      <span class="small" dir="auto">${esc(s.coach.goal || s.title)} · ${left === 0 ? 'היום!' : 'עוד ' + left + (left === 1 ? ' יום' : ' ימים')}</span></span>
+    <span class="cc-pr">${done}/${t.length}${coachStreak(s) ? `<small>🔥 ${coachStreak(s)}</small>` : ''}</span>
+  </button>${act.length > 1 ? `<p class="small muted center">ועוד ${act.length - 1} ${act.length === 2 ? 'מטרה' : 'מטרות'} בסטים</p>` : ''}`;
+}
+function viewCoachSetup(s){
+  leave(); curView = 'coach-setup'; tint(s.color);
+  const c = s.coach || {}, min = addDays(today(), 1);
+  let mins = c.mins || 10;
+  app.innerHTML = `${topbar('🎯 מאמן אישי')}
+    <div class="panel stack">
+      <div class="row">${mascot('happy', mascotKind(s))}<p class="grow">אני אבנה לך דרך עד המטרה, ואגיד כל יום מה לעשות. קצר, וכל יום.</p></div>
+      <label class="stack" style="gap:6px" for="cgoal"><span class="small muted">מה המטרה?</span>
+        <input id="cgoal" type="text" maxlength="60" dir="auto" placeholder="למשל: מבחן באנגלית" value="${esc(c.goal || '')}"></label>
+      <label class="stack" style="gap:6px" for="cdate"><span class="small muted">עד מתי?</span>
+        <input id="cdate" type="date" min="${min}" value="${esc(c.date && c.date >= min ? c.date : addDays(today(), 7))}"></label>
+      <span class="small muted">כמה זמן ביום?</span>
+      <div class="chips wrap" role="group" aria-label="דקות ביום">${COACH_MINS.map(m => `<button type="button" class="chip" data-min="${m}" aria-pressed="${m === mins}">${m} דק׳</button>`).join('')}</div>
+      <label class="stack" style="gap:6px" for="ctime"><span class="small muted">באיזו שעה להזכיר לך?</span>
+        <input id="ctime" type="time" value="${esc(c.time || '17:00')}"></label>
+      <button class="btn colored wide big" data-c="2" type="button" data-a="build">${c.date ? 'עדכן את הדרך' : 'בנה לי דרך'}</button>
+      ${c.date ? '<button class="btn ghost" type="button" data-a="stopcoach">בטל את המטרה</button>' : ''}
+    </div>`;
+  app.onclick = e => {
+    if (e.target.closest('[data-a="quit"]')) return s.coach ? viewCoach(s) : viewSet(s);
+    const m = e.target.closest('[data-min]');
+    if (m) { mins = +m.dataset.min; app.querySelectorAll('[data-min]').forEach(b => b.setAttribute('aria-pressed', String(b === m))); return; }
+    const a = e.target.closest('[data-a]'); if (!a) return;
+    if (a.dataset.a === 'stopcoach') { delete s.coach; saveSet(s); toast('המטרה בוטלה'); return viewSet(s); }
+    if (a.dataset.a === 'build') {
+      const goal = document.getElementById('cgoal').value.trim() || ('מבחן ב' + s.title).slice(0, 60), date = document.getElementById('cdate').value, time = document.getElementById('ctime').value || '17:00';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < min) { toast('בחר תאריך מחר או אחר כך'); return document.getElementById('cdate').focus(); }
+      const keep = s.coach && s.coach.log ? s.coach.log : {};
+      s.coach = { goal: goal.slice(0, 60), date, mins, time, start: s.coach && s.coach.start && s.coach.start <= today() ? s.coach.start : today(), log: keep };
+      saveSet(s); return viewCoach(s, true);
+    }
+  };
+}
+function calLinks(s){
+  const c = s.coach, ymd = d => d.replace(/-/g, ''), hm = (c.time || '17:00').replace(':', '') + '00';
+  const end = (() => { const [h, m] = (c.time || '17:00').split(':').map(Number), t = h * 60 + m + c.mins; return String(Math.floor(t / 60) % 24).padStart(2, '0') + String(t % 60).padStart(2, '0') + '00'; })();
+  const first = c.time && new Date() > new Date(today() + 'T' + c.time) ? addDays(today(), 1) : today();
+  const title = '🎯 לומדים מהדף: ' + (c.goal || s.title), url = location.origin + '/';
+  const details = `${c.mins} דקות של המשימה היומית. פותחים את האפליקציה ← המשימה של היום.\n${url}`;
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jerusalem';
+  const g = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(title) + '&details=' + encodeURIComponent(details)
+    + '&dates=' + ymd(first) + 'T' + hm + '/' + ymd(first) + 'T' + end + '&ctz=' + encodeURIComponent(tz) + '&recur=' + encodeURIComponent('RRULE:FREQ=DAILY;UNTIL=' + ymd(c.date) + 'T235959Z');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//lomdim//coach//HE', 'BEGIN:VEVENT', 'UID:' + s.id + '-coach@lomdim', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z',
+    'DTSTART:' + ymd(first) + 'T' + hm, 'DTEND:' + ymd(first) + 'T' + end, 'RRULE:FREQ=DAILY;UNTIL=' + ymd(c.date) + 'T235959Z', 'SUMMARY:' + title, 'DESCRIPTION:' + details.replace(/\n/g, '\\n'), 'URL:' + url,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + title, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  return { g, ics };
+}
+function viewCoach(s, fresh){
+  coachTick();
+  if (!s.coach) return viewCoachSetup(s);
+  leave(); curView = 'coach'; tint(s.color);
+  const c = s.coach, d = today(), left = dayDiff(d, c.date), tasks = coachTasks(s, d), log = (c.log || {})[d] || { done: [] }, sk = coachStreak(s);
+  const allDone = tasks.length && tasks.every((_, i) => log.done.includes(i)), ph = coachPhase(s, d);
+  // the path: every day from the start to the goal (long goals: the last week and the next three weeks)
+  const total = Math.max(0, dayDiff(c.start, c.date));
+  let from = 0, to = total; if (total > 28) { from = Math.max(0, dayDiff(c.start, d) - 7); to = Math.min(total, from + 27); }
+  const days = []; for (let i = from; i <= to; i++) days.push(addDays(c.start, i));
+  const node = day => {
+    const off = dayDiff(d, day), done = dayDone(s, day), p = coachPhase(s, day), cls = off === 0 ? 'now' : off < 0 ? (done ? 'ok' : 'miss') : 'next';
+    const lbl = off === 0 ? 'היום' : new Date(day + 'T12:00:00').toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' });
+    return `<li class="pnode ${cls}" style="--x:${[0, 34, 52, 34, 0, -34, -52, -34][(dayDiff(c.start, day)) % 8]}px"><span class="dot">${done ? '✓' : day === c.date ? '🏁' : off >= 0 ? PHASE[p][0] : ''}</span><span class="small">${lbl}</span></li>`;
+  };
+  app.innerHTML = `${topbar('🎯 ' + (c.goal || 'המטרה שלי'))}
+    <div class="panel stack coachhead">
+      <div class="row">${mascot(allDone ? 'happy' : '', mascotKind(s))}
+        <div class="grow stack" style="gap:2px"><strong dir="auto">${esc(c.goal || s.title)}</strong>
+          <span class="small muted">${left === 0 ? 'היום! בהצלחה 🍀' : 'עוד ' + left + (left === 1 ? ' יום' : ' ימים') + ' · ' + new Date(c.date + 'T12:00:00').toLocaleDateString('he-IL', { day: 'numeric', month: 'long' })}</span>
+          <span class="small">${sk ? '🔥 ' + sk + (sk === 1 ? ' יום' : ' ימים') + ' ברצף' : esc(CHEER[dayDiff(c.start, d) % CHEER.length])}</span></div></div>
+    </div>
+    <div class="panel stack today">
+      <div class="row between"><h2>${allDone ? '✅ סיימת להיום!' : 'המשימה של היום'}</h2><span class="small muted">${PHASE[ph][0]} ${PHASE[ph][1]} · ${c.mins} דק׳</span></div>
+      ${tasks.map((t, i) => { const ok = log.done.includes(i); return `<div class="ctask${ok ? ' ok' : ''}"><span class="emo">${t.icon}</span>
+        <span class="grow"><strong>${esc(t.name)}</strong><span class="small muted">${t.goal ? t.goal + ' תשובות' : 'כמה דקות'}</span></span>
+        ${ok ? '<span class="tick">✓</span>' : `<button class="btn primary" type="button" data-task="${i}">התחל</button>`}</div>`; }).join('') || '<p class="muted">אין משימות היום.</p>'}
+      ${allDone ? `<p class="small muted center">${esc(CHEER[(dayDiff(c.start, d) + 3) % CHEER.length])} מחר ממשיכים.</p>` : ''}
+    </div>
+    <h2 class="sech">הדרך שלך</h2>
+    <ol class="path">${days.map(node).join('')}</ol>
+    <div class="panel stack">
+      <strong>⏰ תזכורת כל יום ב-${esc(c.time || '17:00')}</strong>
+      <span class="small muted">מוסיפים פעם אחת, והיומן של הטלפון יזכיר לך עד ${new Date(c.date + 'T12:00:00').toLocaleDateString('he-IL', { day: 'numeric', month: 'long' })}.</span>
+      <div class="row"><a class="btn grow" id="gcal" target="_blank" rel="noopener">📅 יומן גוגל</a><button class="btn grow" type="button" data-a="ics">🍎 יומן אחר / אייפון</button></div>
+    </div>
+    <button class="btn ghost wide" type="button" data-a="setup">שנה מטרה, תאריך או זמן</button>`;
+  const L = calLinks(s); document.getElementById('gcal').href = L.g;
+  const nowNode = app.querySelector('.pnode.now'); if (nowNode && !fresh) setTimeout(() => nowNode.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150);
+  if (fresh) toast('הדרך מוכנה! מתחילים במשימה של היום 💪');
+  app.onclick = e => {
+    if (e.target.closest('[data-a="quit"]')) return viewSet(s);
+    const t = e.target.closest('[data-task]'); if (t) return coachStart(s, +t.dataset.task);
+    const a = e.target.closest('[data-a]'); if (!a) return;
+    if (a.dataset.a === 'setup') return viewCoachSetup(s);
+    if (a.dataset.a === 'ics') { const u = URL.createObjectURL(new Blob([L.ics], { type: 'text/calendar' })), x = document.createElement('a'); x.href = u; x.download = 'tizkoret.ics'; document.body.append(x); x.click(); x.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
+  };
+}
+
 /* ---------------- boot ---------------- */
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 (async function boot(){
